@@ -112,6 +112,10 @@
           force = true;
         };
         xdg.dataFile = sgHolidayDataFiles // {
+          "noctalia-suite/noctalia/plugins/display-orientation" = {
+            source = ./suite/display-orientation;
+            force = true;
+          };
           "noctalia-suite/noctalia/plugins/kitty-control" = {
             source = noctalia-kitty-control.lib.pluginDir;
             force = true;

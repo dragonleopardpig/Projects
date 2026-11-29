@@ -2,7 +2,7 @@
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "taskbar" ];
   barCenter = [ "active_window" "xwayland" ];
-  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-portrait" "display-landscape" "session" ];
+  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
   # it has one) and "Unpin from bar".  An unpinned icon moves into the tray's down-arrow
@@ -128,6 +128,7 @@ in
       "community/kitty-control"         # local/community: kitty terminal control panel
       "local/agent-status"              # local: Antigravity lifecycle status + scratchpad toggle
       "local/gpu-status"                # local: active renderer GPU + per-monitor scanout GPU
+      "local/display-orientation"
       "local/always-on"                 # local: always-on mode cup (modules/always-on-umbriel.nix)
       "local/rsync-status"              # local: sync-projects rsync status icon + per-target dropdown
       "local/rclone-status"             # local: rclone mount/remote status icon + dropdown
@@ -218,19 +219,10 @@ in
       color = barAccents.brightViolet;
       actions.left = "exec ${killWindowCommand}";
     };
-    display-portrait = {
-      type = "custom_button";
-      glyph = "device-mobile";
-      tooltip = "Rotate focused display 90°";
+    display-orientation = {
+      type = "local/display-orientation:bar";
       color = barAccents.turquoise;
-      actions.left = "exec ${displayOrientationCommand} 90";
-    };
-    display-landscape = {
-      type = "custom_button";
-      glyph = "device-desktop";
-      tooltip = "Restore focused display to landscape";
-      color = barAccents.gold;
-      actions.left = "exec ${displayOrientationCommand} normal";
+      actions.left = "exec ${displayOrientationCommand}";
     };
     session.color = "#FFFFFF";
     # Plugin bar widgets (see plugins.enabled above).  A plugin's resting colour is this

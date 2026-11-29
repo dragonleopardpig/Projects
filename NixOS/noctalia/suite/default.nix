@@ -85,8 +85,13 @@ let
     name = "noctalia-display-orientation";
     runtimeInputs = [ umbriel pkgs.jq pkgs.wlr-randr ];
     text = ''
-      output=$(umbriel outputs --json | jq -er '.[] | select(.focused and .enabled) | .name')
-      exec wlr-randr --output "$output" --transform "$1"
+      focused=$(umbriel outputs --json | jq -er '.[] | select(.focused and .enabled) | [.name, .transform] | @tsv')
+      read -r output transform <<< "$focused"
+      case "$transform" in
+        90|270|flipped-90|flipped-270) target=normal ;;
+        *) target=90 ;;
+      esac
+      exec wlr-randr --output "$output" --transform "$target"
     '';
   };
   stopRecording = pkgs.writeShellApplication {
@@ -155,6 +160,7 @@ let
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
     cp -r ${pluginInputs.agent-status.lib.pluginDir} $out/agent-status
+    cp -r ${./display-orientation} $out/display-orientation
     cp -r ${pluginInputs.always-on.lib.pluginDir} $out/always-on
     cp -r ${pluginInputs.backup-status.lib.pluginDir} $out/backup-status
     cp -r ${pluginInputs.gpu-status.lib.pluginDir} $out/gpu-status
