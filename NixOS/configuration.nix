@@ -253,6 +253,7 @@ in
   imports = [
     ./modules/always-on.nix
     ./modules/hyprfm.nix
+    ./modules/syncthing-shared.nix
   ];
 
   boot = {

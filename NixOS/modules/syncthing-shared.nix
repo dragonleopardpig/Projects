@@ -1,0 +1,33 @@
+{ config, lib, ... }:
+
+let
+  home = config.users.users.thinky.home;
+  # Device IDs are public. Each host keeps its own private key in its local home.
+  deviceIds = {
+    M90aPro = "EXL22Y2-7QOMRVZ-EZXVRDC-OLBK3G6-JVBJ5DF-SCC2G6C-BLFQABB-H74FDAP";
+  };
+  peers = builtins.removeAttrs deviceIds [ config.networking.hostName ];
+in
+{
+  services.syncthing = {
+    enable = true;
+    user = "thinky";
+    group = config.users.users.thinky.group;
+    dataDir = home;
+    configDir = "${home}/.local/state/syncthing";
+    guiAddress = "127.0.0.1:8384";
+    openDefaultPorts = true;
+
+    settings = {
+      devices = lib.mapAttrs (_: id: { inherit id; }) peers;
+      folders.shared-files = {
+        label = "Shared Files";
+        path = "${home}/Sync";
+        type = "sendreceive";
+        devices = builtins.attrNames peers;
+      };
+    };
+  };
+
+  systemd.services.syncthing.environment.STNODEFAULTFOLDER = "true";
+}
