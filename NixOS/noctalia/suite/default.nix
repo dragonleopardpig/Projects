@@ -5,7 +5,7 @@ let
   toml = pkgs.formats.toml { };
   theme = import ./theme.nix { inherit pkgs; };
   umbriel = pkgs.umbriel.overrideAttrs (previous: {
-    patches = (previous.patches or [ ]) ++ [ ./keyboard-only-wake.patch ];
+    patches = (previous.patches or [ ]) ++ [ ./keyboard-only-wake.patch ./rotate-relative-pointer.patch ];
   });
   lockAndBlank = pkgs.writeShellApplication {
     name = "noctalia-lock-and-blank";

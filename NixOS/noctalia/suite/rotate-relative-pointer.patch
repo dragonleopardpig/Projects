@@ -1,0 +1,30 @@
+diff --git a/src/input/cursor.cpp b/src/input/cursor.cpp
+--- a/src/input/cursor.cpp
++++ b/src/input/cursor.cpp
+@@ -1288,5 +1288,18 @@
+ 
++    wlr_fbox motion{.x = event->delta_x, .y = event->delta_y, .width = 0, .height = 0};
++    wlr_fbox rawMotion{.x = event->unaccel_dx, .y = event->unaccel_dy, .width = 0, .height = 0};
++    if (wlr_input_device_is_libinput(&event->pointer->base)) {
++      const wlr_output* output =
++          wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y);
++      if (output != nullptr && output->transform != WL_OUTPUT_TRANSFORM_NORMAL) {
++        // Convert physical mouse movement to logical coordinates on this output.
++        // A zero-sized box and extent apply only the vector's linear transform.
++        wlr_fbox_transform(&motion, &motion, output->transform, 0, 0);
++        wlr_fbox_transform(&rawMotion, &rawMotion, output->transform, 0, 0);
++      }
++    }
++
+     wlr_relative_pointer_manager_v1_send_relative_motion(
+         m_server->relativePointerManager(), m_server->seat()->wlr(), static_cast<uint64_t>(event->time_msec) * 1000,
+-        event->delta_x, event->delta_y, event->unaccel_dx, event->unaccel_dy
++        motion.x, motion.y, rawMotion.x, rawMotion.y
+     );
+@@ -1300,4 +1313,4 @@
+ 
+-    double dx = event->delta_x;
+-    double dy = event->delta_y;
++    double dx = motion.x;
++    double dy = motion.y;
+     if (m_activeConstraint != nullptr && m_activeConstraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED) {
