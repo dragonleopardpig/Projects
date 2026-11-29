@@ -157,10 +157,24 @@ let
   # it runs, Run/Stop/Browse and the settings form call `backup-pool` (scripts/backup-pool.py,
   # tested with the M90aPro backup in the main flake: tests/test-backup-pool.py, m90-backup).
   backupStatusPluginCheck = pluginInputs.backup-status.checks.${system}.plugin;
+  syncthingStatusCommand = pkgs.writeShellApplication {
+    name = "noctalia-syncthing-status";
+    runtimeInputs = [ pkgs.python3 ];
+    text = ''
+      exec python3 ${./syncthing-status/watch.py}
+    '';
+  };
+  syncthingStatusPlugin = pkgs.runCommand "noctalia-syncthing-status-plugin" { } ''
+    mkdir -p "$out"
+    cp ${./syncthing-status/plugin.toml} "$out/plugin.toml"
+    substitute ${./syncthing-status/bar.luau} "$out/bar.luau" \
+      --replace-fail @statusCommand@ ${lib.getExe syncthingStatusCommand}
+  '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
     cp -r ${pluginInputs.agent-status.lib.pluginDir} $out/agent-status
     cp -r ${./display-orientation} $out/display-orientation
+    cp -r ${syncthingStatusPlugin} $out/syncthing-status
     cp -r ${pluginInputs.always-on.lib.pluginDir} $out/always-on
     cp -r ${pluginInputs.backup-status.lib.pluginDir} $out/backup-status
     cp -r ${pluginInputs.gpu-status.lib.pluginDir} $out/gpu-status
@@ -256,6 +270,7 @@ let
     inherit (theme) wallpaper barAccents;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
+    openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";
     displayOrientationCommand = lib.getExe displayOrientation;
   });
   configHome = pkgs.runCommand "noctalia-suite-config" { } ''
@@ -382,7 +397,7 @@ let
     EOF
   '';
 in {
-  inherit suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
+  inherit syncthingStatusPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;

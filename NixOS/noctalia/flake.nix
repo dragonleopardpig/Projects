@@ -112,6 +112,10 @@
           force = true;
         };
         xdg.dataFile = sgHolidayDataFiles // {
+          "noctalia-suite/noctalia/plugins/syncthing-status" = {
+            source = suite.syncthingStatusPlugin;
+            force = true;
+          };
           "noctalia-suite/noctalia/plugins/display-orientation" = {
             source = ./suite/display-orientation;
             force = true;

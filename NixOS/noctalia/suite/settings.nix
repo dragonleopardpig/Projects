@@ -1,8 +1,8 @@
-{ themeName, wallpaper, barAccents, launcherIcon, killWindowCommand, displayOrientationCommand }:
+{ themeName, wallpaper, barAccents, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "taskbar" ];
   barCenter = [ "active_window" "xwayland" ];
-  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
+  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
   # it has one) and "Unpin from bar".  An unpinned icon moves into the tray's down-arrow
@@ -130,6 +130,7 @@ in
       "local/gpu-status"                # local: active renderer GPU + per-monitor scanout GPU
       "local/display-orientation"
       "local/always-on"                 # local: always-on mode cup (modules/always-on-umbriel.nix)
+      "local/syncthing-status"
       "local/rsync-status"              # local: sync-projects rsync status icon + per-target dropdown
       "local/rclone-status"             # local: rclone mount/remote status icon + dropdown
       "local/backup-status"             # local: restic backup status icon + dropdown (hidden without a backup)
@@ -236,6 +237,11 @@ in
     # ALWAYS-ON MODE (modules/always-on-umbriel.nix): a local plugin (plugins/always-on), so
     # its cup / infinity and tooltip change in place; a left click switches it.
     always-on = { type = "local/always-on:bar"; color = barAccents.neonLime; actions.left = "exec /run/current-system/sw/bin/always-on-toggle"; };
+    syncthing-status = {
+      type = "local/syncthing-status:bar";
+      color = barAccents.gold;
+      actions.left = "exec ${openUrlCommand} http://127.0.0.1:8384/";
+    };
     rsync-status = { type = "local/rsync-status:bar"; color = barAccents.neonGreen; actions.left = "panel-toggle local/rsync-status:panel"; };
     rclone-status = { type = "local/rclone-status:bar"; color = barAccents.brightVermilion; actions.left = "panel-toggle local/rclone-status:panel"; };
     backup-status = { type = "local/backup-status:bar"; color = barAccents.brightMagenta; actions.left = "panel-toggle local/backup-status:panel"; };
