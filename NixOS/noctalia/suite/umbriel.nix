@@ -1,7 +1,8 @@
-{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, killWindowCommand, lockCommand, agentCommand }:
+{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand }:
 let
   spawn = cmd: { action = "spawn:${cmd}"; repeat = false; };
-  screenshot = cmd: (spawn "noctalia msg ${cmd}") // { allow_when_inhibited = true; };
+  capture = cmd: (spawn cmd) // { allow_when_inhibited = true; };
+  screenshot = cmd: capture "noctalia msg ${cmd}";
   control = cmd: {
     action = "spawn:noctalia msg ${cmd}";
     allow_when_locked = true;
@@ -116,6 +117,8 @@ in {
     "Shift+Print" = screenshot "screenshot-fullscreen all";
     "Ctrl+Print" = screenshot "screenshot-fullscreen pick";
     "Alt+Print" = screenshot "screenshot-window";
+    "Mod+Print" = capture screenshotSeriesCommand;
+    "Mod+Shift+Print" = capture "${screenshotSeriesCommand} new";
     "F5" = control "brightness-down";
     "F6" = control "brightness-up";
     "XF86MonBrightnessDown" = control "brightness-down";

@@ -86,6 +86,11 @@ let
     runtimeInputs = [ pkgs.procps pkgs.coreutils pkgs.libnotify ];
     text = builtins.readFile ./stop-recording.sh;
   };
+  screenshotSeries = pkgs.writeShellApplication {
+    name = "noctalia-screenshot-series";
+    runtimeInputs = [ umbriel pkgs.grim pkgs.jq pkgs.xdg-user-dirs pkgs.util-linux pkgs.coreutils ];
+    text = builtins.readFile ./screenshot-series.sh;
+  };
   killWindowCheck = pkgs.runCommand "noctalia-kill-window-checked" {
     nativeBuildInputs = [ pkgs.python3 ];
   } ''
@@ -264,6 +269,7 @@ let
     terminalCommand = "${lib.getExe pkgs.foot} --config=${theme.terminalConfig}";
     displayCycleCommand = lib.getExe displayCycle;
     stopRecordingCommand = lib.getExe stopRecording;
+    screenshotSeriesCommand = lib.getExe screenshotSeries;
     killWindowCommand = lib.getExe killWindow;
     agentCommand = "${lib.getExe agentStatus} run";
     lockCommand = lib.getExe lockAndBlank;

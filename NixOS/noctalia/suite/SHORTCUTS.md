@@ -60,6 +60,8 @@ Umbriel uses the dwindle layout by default.
 | Shift+Print | All-monitor screenshot |
 | Ctrl+Print | Pick screenshot monitor |
 | Alt+Print | Screenshot focused window |
+| Super+Print | Save the focused monitor as the next numbered PNG |
+| Super+Shift+Print | Start a new series and save its first PNG |
 | Super+Shift+Escape | Stop wf-recorder and notify saved path |
 | Volume / mute / microphone-mute keys | Native Noctalia controls and OSD |
 | Media play / pause / next / previous keys | Native media controls |
@@ -71,6 +73,9 @@ Umbriel uses the dwindle layout by default.
 
 Screenshot captures open Swappy. Press **Ctrl+Shift+S** in Swappy to open Save As.
 Swappy and its Save As dialog open above fullscreen application windows.
+Numbered captures save directly to `Pictures/Screenshots/<series>/` with filenames
+`<series>-01.png`, `<series>-02.png`, and so on. The first capture creates a
+timestamped series folder.
 The display-cycle helper enables the destination before disabling any output.
 With one display, F7 opens Noctalia's Monitor controls. F8 detects hardware at
 runtime and leaves laptop inputs alone.
