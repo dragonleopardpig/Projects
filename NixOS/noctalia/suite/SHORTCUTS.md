@@ -69,7 +69,8 @@ Umbriel uses the dwindle layout by default.
 | F8 | DDC input 0x0f on a desktop without an internal panel |
 | Super+F7 | Restore Sioyek keyboard lighting |
 
-Screenshot captures open Swappy, preserving the existing annotation workflow.
+Screenshot captures open Swappy. Press **Ctrl+Shift+S** in Swappy to open Save As.
+Swappy and its Save As dialog open above fullscreen application windows.
 The display-cycle helper enables the destination before disabling any output.
 With one display, F7 opens Noctalia's Monitor controls. F8 detects hardware at
 runtime and leaves laptop inputs alone.

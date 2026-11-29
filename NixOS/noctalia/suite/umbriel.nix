@@ -1,6 +1,7 @@
 { lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, killWindowCommand, lockCommand, agentCommand }:
 let
   spawn = cmd: { action = "spawn:${cmd}"; repeat = false; };
+  screenshot = cmd: (spawn "noctalia msg ${cmd}") // { allow_when_inhibited = true; };
   control = cmd: {
     action = "spawn:noctalia msg ${cmd}";
     allow_when_locked = true;
@@ -111,10 +112,10 @@ in {
     "Mod+A" = spawn "noctalia msg config-reload";
     "Mod+Shift+A" = spawn "noctalia msg bar-toggle";
     "Mod+F7" = spawn "sioyek-keyboard-lights";
-    "Print" = spawn "noctalia msg screenshot-region";
-    "Shift+Print" = spawn "noctalia msg screenshot-fullscreen all";
-    "Ctrl+Print" = spawn "noctalia msg screenshot-fullscreen pick";
-    "Alt+Print" = spawn "noctalia msg screenshot-window";
+    "Print" = screenshot "screenshot-region";
+    "Shift+Print" = screenshot "screenshot-fullscreen all";
+    "Ctrl+Print" = screenshot "screenshot-fullscreen pick";
+    "Alt+Print" = screenshot "screenshot-window";
     "F5" = control "brightness-down";
     "F6" = control "brightness-up";
     "XF86MonBrightnessDown" = control "brightness-down";
@@ -146,6 +147,10 @@ in {
     { name = "notepad"; spawn_when_empty = "xed --name notepad --standalone"; }
   ];
   window_rule = [
+    # The region selector uses the overlay layer. Pin the editor and its
+    # Save As chooser so they also appear above fullscreen application windows.
+    { match.app_id = "^(swappy|me[.]jtheoof[.]swappy)$"; default_pinned = true; default_focused = true; }
+    { match.title = "^Save Screenshot As$"; default_pinned = true; default_focused = true; }
     { match.app_id = "^dev.noctalia.Noctalia$"; default_floating = true; default_floating_size_px = { width = 1020; height = 900; }; }
     { match.app_id = "^kitty-dropterm$"; default_scratchpad = "terminal"; default_floating_size_px = { width = 1400; height = 800; }; }
     { match.app_id = "^kitty-agent$"; default_scratchpad = "agent"; default_floating_size_px = { width = 1200; height = 850; }; }
