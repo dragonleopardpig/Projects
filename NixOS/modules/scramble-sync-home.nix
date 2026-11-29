@@ -96,6 +96,10 @@ in
   # outside the Nix store and this repository.
   home.packages = [ pkgs.rclone scrambleDesktop ] ++ lib.optionals cliHost [ pkgs.nodejs ];
 
+  # User desktop entries take precedence over the profile's applications.
+  xdg.dataFile."applications/scramble-desktop.desktop".source =
+    "${scrambleDesktop}/share/applications/scramble-desktop.desktop";
+
   home.file.".local/bin/scramble-host-prepare" = {
     source = ../scripts/scramble-host-prepare;
     executable = true;
