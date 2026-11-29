@@ -81,6 +81,14 @@ let
       exec python3 ${./display-cycle.py} "$@"
     '';
   };
+  displayOrientation = pkgs.writeShellApplication {
+    name = "noctalia-display-orientation";
+    runtimeInputs = [ umbriel pkgs.jq pkgs.wlr-randr ];
+    text = ''
+      output=$(umbriel outputs --json | jq -er '.[] | select(.focused and .enabled) | .name')
+      exec wlr-randr --output "$output" --transform "$1"
+    '';
+  };
   stopRecording = pkgs.writeShellApplication {
     name = "noctalia-stop-recording";
     runtimeInputs = [ pkgs.procps pkgs.coreutils pkgs.libnotify ];
@@ -242,6 +250,7 @@ let
     inherit (theme) wallpaper barAccents;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
+    displayOrientationCommand = lib.getExe displayOrientation;
   });
   configHome = pkgs.runCommand "noctalia-suite-config" { } ''
     mkdir -p $out/noctalia/palettes

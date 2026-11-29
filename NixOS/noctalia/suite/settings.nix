@@ -1,8 +1,8 @@
-{ themeName, wallpaper, barAccents, launcherIcon, killWindowCommand }:
+{ themeName, wallpaper, barAccents, launcherIcon, killWindowCommand, displayOrientationCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "taskbar" ];
   barCenter = [ "active_window" "xwayland" ];
-  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "session" ];
+  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-portrait" "display-landscape" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
   # it has one) and "Unpin from bar".  An unpinned icon moves into the tray's down-arrow
@@ -217,6 +217,20 @@ in
       tooltip = "Kill window: click, then click any frozen window (Esc cancels) · Super+Shift+K / Ctrl+Alt+Escape";
       color = barAccents.brightViolet;
       actions.left = "exec ${killWindowCommand}";
+    };
+    display-portrait = {
+      type = "custom_button";
+      glyph = "device-mobile";
+      tooltip = "Rotate focused display 90°";
+      color = barAccents.turquoise;
+      actions.left = "exec ${displayOrientationCommand} 90";
+    };
+    display-landscape = {
+      type = "custom_button";
+      glyph = "device-desktop";
+      tooltip = "Restore focused display to landscape";
+      color = barAccents.gold;
+      actions.left = "exec ${displayOrientationCommand} normal";
     };
     session.color = "#FFFFFF";
     # Plugin bar widgets (see plugins.enabled above).  A plugin's resting colour is this
