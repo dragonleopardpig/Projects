@@ -730,15 +730,30 @@ index aa8436f..75cd2ac 100644
      if (hasDrawerItems) {
        const float itemSize = m_customItemSize.value_or(Style::baseGlyphSize) * m_contentScale;
        // Keep the trigger's InputArea across rebuilds so hover and press capture survive icon updates.
-@@ -884,9 +897,162 @@ void TrayWidget::rebuild(Renderer& renderer) {
+@@ -884,9 +897,176 @@ void TrayWidget::rebuild(Renderer& renderer) {
      }
    }
  
 +  if (m_panelGridMode) {
 +    for (const auto& widget : unpinnedBarWidgets(m_config)) {
 +      const float itemSize = m_customItemSize.value_or(Style::baseGlyphSize) * m_contentScale;
-+      auto areaNode = ui::inputArea({});
-+      InputArea* areaPtr = areaNode.get();
++      // Tray icon updates also rebuild these cells. Preserve their InputAreas so
++      // hovering and presses survive the rebuild, just as for tray items.
++      const std::string areaId = "unpinned:" + widget.name;
++      std::unique_ptr<Node> areaNode;
++      if (auto reusable = reusableAreas.find(areaId); reusable != reusableAreas.end()) {
++        areaNode = std::move(reusable->second);
++        reusableAreas.erase(reusable);
++        while (!areaNode->children().empty()) {
++          areaNode->removeChild(areaNode->children().back().get());
++        }
++      } else {
++        auto fresh = ui::inputArea({});
++        fresh->setTooltip(widget.label + " (unpinned) · right click: Pin to bar");
++        areaNode = std::move(fresh);
++      }
++      auto* areaPtr = static_cast<InputArea*>(areaNode.get());
++      m_itemAreas[areaId] = areaPtr;
 +      areaPtr->setSize(itemSize, itemSize);
 +      areaPtr->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}));
 +      ColorSpec color = colorSpecFromRole(ColorRole::OnSurface);
@@ -760,7 +775,6 @@ index aa8436f..75cd2ac 100644
 +          runUnpinnedBarWidgetAction(widget);
 +        }
 +      });
-+      areaPtr->setTooltip(widget.label + " (unpinned) · right click: Pin to bar");
 +      attachHover(*areaPtr, itemSize);
 +      if (gridRow == nullptr || gridCol >= m_panelGridColumns) {
 +        gridRow = static_cast<Flex*>(m_container->addChild(
