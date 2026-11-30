@@ -196,11 +196,11 @@
         "quill-icons": "quill-icons"
       },
       "locked": {
-        "lastModified": 1796002765,
-        "narHash": "sha256-XIrmV0TeS+n5R7D/yOnf9v/MKvq/qR8DHofIShsp44w=",
+        "lastModified": 1796005655,
+        "narHash": "sha256-DiImgl2SDzJIG3TYCe9USVCC+j/4hT3qGO9nZZe9T9U=",
         "owner": "dragonleopardpig",
         "repo": "hyprfm",
-        "rev": "04def4fc674bb2b8fd24e8bafdb59853b3a8cab6",
+        "rev": "9976ccbb626b025930f16f3edae0f695f0a9ff5b",
         "type": "github"
       },
       "original": {
