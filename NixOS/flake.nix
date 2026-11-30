@@ -557,6 +557,42 @@
               (prev.lib.cmakeBool "ENABLE_ISOLATED_GFX" false)
             ];
           });
+
+        claude-desktop = final.callPackage ./packages/claude-desktop.nix { };
+
+        # Update nixpkgs's chatgpt (OpenAI Codex desktop app) to the newer
+        # 26.1120.50957 release and use its bundled version-matched codex binary.
+        chatgpt = (prev.chatgpt.override { codex = null; }).overrideAttrs (old: {
+          version = "26.1120.50957";
+          src = prev.fetchurl {
+            url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1120.50957_amd64.deb";
+            hash = "sha256-6Ks435bWBw/V1FgqYGSQY3coJDu1Kentrhmz8KbmZNI=";
+          };
+          buildInputs = (old.buildInputs or [ ]) ++ [ prev.openssl ];
+          postInstall = (old.postInstall or "") + ''
+            # Present the OpenAI Codex / ChatGPT desktop app clearly as Codex in
+            # app launchers while matching both "Codex" and "ChatGPT" searches,
+            # and avoid claiming browser HTTP(S) or Office document MIME types.
+            cat > "$out/share/applications/chatgpt.desktop" <<'EOF'
+            [Desktop Entry]
+            Name=Codex
+            GenericName=ChatGPT Desktop
+            Comment=OpenAI Codex & ChatGPT desktop application
+            Keywords=ai;codex;openai;chatgpt;agent;coding;
+            Exec=chatgpt %U
+            Icon=chatgpt
+            Type=Application
+            StartupNotify=true
+            Categories=Utility;Development;
+            MimeType=x-scheme-handler/codex;
+            EOF
+          '';
+          postFixup = (old.postFixup or "") + ''
+            mv "$out/bin/chatgpt" "$out/bin/.chatgpt-ozone-wrapped"
+            makeWrapper "$out/bin/.chatgpt-ozone-wrapped" "$out/bin/chatgpt" \
+              --set-default NIXOS_OZONE_WL 1
+          '';
+        });
       };
 
       # The previous nixpkgs (2026-04-27) with the same patches: exactly the builds the

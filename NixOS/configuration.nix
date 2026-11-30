@@ -755,7 +755,9 @@ in
         "antigravity-ide"         # its package name since nixpkgs 2026-11
         "brother-udev-rule-type1"
         "brscan4"
+        "chatgpt"
         "claude-code"
+        "claude-desktop"
         "claude-monitor"
         "codex"
         "corefonts"
@@ -1077,7 +1079,9 @@ in
 
     # ── AI Assistants ──
     antigravity-ide            # Google Antigravity IDE (official agentic desktop IDE)
+    chatgpt                    # OpenAI Codex / ChatGPT desktop application
     claude-code                # Anthropic Claude CLI coding assistant
+    claude-desktop             # Anthropic Claude desktop application
     claude-monitor             # Claude usage monitoring tool
     codex                      # OpenAI Codex CLI
     # gemini-cli

@@ -1294,37 +1294,34 @@ in
     };
   };
 
-  xdg.desktopEntries.claude-code = {
-    name = "Claude Code";
-    genericName = "AI Coding Assistant";
-    comment = "Anthropic's agentic coding tool that lives in your terminal";
-    exec = "kitty --class claude-code -e claude --dangerously-skip-permissions";
-    icon = "claude-code";
-    categories = [ "Development" "Utility" ];
-    terminal = false;
-    settings = {
-      StartupWMClass = "claude-code";
-      Keywords = "ai;claude;anthropic;agent;coding;";
-    };
-  };
-
-  xdg.desktopEntries.codex = {
-    name = "Codex";
-    genericName = "AI Coding Agent";
-    comment = "OpenAI Codex CLI coding agent";
-    exec = "kitty --class codex -e codex --dangerously-bypass-approvals-and-sandbox";
-    icon = "codex";
-    categories = [ "Development" "Utility" ];
-    terminal = false;
-    settings = {
-      StartupWMClass = "codex";
-      Keywords = "ai;codex;openai;chatgpt;agent;coding;";
-    };
-  };
-
   home.file.".local/share/icons/hicolor/scalable/apps/antigravity.svg".source = ./assets/antigravity.svg;
-  home.file.".local/share/icons/hicolor/scalable/apps/claude-code.svg".source = ./assets/claude-code.svg;
-  home.file.".local/share/icons/hicolor/scalable/apps/codex.svg".source = ./assets/codex.svg;
+
+  # Mask legacy terminal-wrapper desktop entries (including unmanaged copies in
+  # ~/.local/share/applications) now that the real Claude and Codex desktop apps
+  # provide com.anthropic.Claude.desktop and chatgpt.desktop.
+  xdg.dataFile."applications/claude-code.desktop" = {
+    force = true;
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=Claude Code
+      Exec=true
+      Hidden=true
+      NoDisplay=true
+    '';
+  };
+
+  xdg.dataFile."applications/codex.desktop" = {
+    force = true;
+    text = ''
+      [Desktop Entry]
+      Type=Application
+      Name=Codex
+      Exec=true
+      Hidden=true
+      NoDisplay=true
+    '';
+  };
 
   # MEGAcmd runner: extracted from deb and run natively with FUSE support via nix-ld
   home.file.".local/bin/mega-runner" = {
