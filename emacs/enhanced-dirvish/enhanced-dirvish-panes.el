@@ -26,6 +26,7 @@
 (declare-function vterm-send-string "ext:vterm" (string &optional paste-p))
 (declare-function vterm-copy-mode "ext:vterm" (&optional arg))
 (declare-function enhanced-dirvish-record-history "enhanced-dirvish-search" (pane dir))
+(declare-function enhanced-dirvish-filter--set-query "enhanced-dirvish-search" (query))
 (declare-function enhanced-dirvish-windows-display-sidebar "enhanced-dirvish-windows" (buffer width))
 (declare-function enhanced-dirvish-windows-display-terminal "enhanced-dirvish-windows" (main height pane))
 (declare-function enhanced-dirvish-windows--delete "enhanced-dirvish-windows" (window))
@@ -385,6 +386,8 @@ Esc to cancel): Emacs would otherwise freeze on its first look inside."
                        (directory-file-name (or resolved ""))))
       (when (fboundp 'enhanced-dirvish-record-history)
         (enhanced-dirvish-record-history pane old-dir))
+      (when (and enhanced-dirvish-local-filter (fboundp 'enhanced-dirvish-filter--set-query))
+        (enhanced-dirvish-filter--set-query ""))
       (enhanced-dirvish-folder-view-remember old-dir))
     (setf (enhanced-dirvish-pane-state-dir pane) resolved)
     (when (= (enhanced-dirvish-pane-state-id pane) 1)
@@ -442,7 +445,18 @@ Esc to cancel): Emacs would otherwise freeze on its first look inside."
              (if (and (dirvish-curr) (not (enhanced-dirvish-split-active-p)))
                  (dirvish--find-entry 'find-file resolved)
                (if (enhanced-dirvish-split-active-p)
-                   (let ((dirvish-reuse-session nil))
+                   (let* ((dirvish-reuse-session nil)
+                          (other-buffers (mapcar #'window-buffer
+                                                 (delq (selected-window) (window-list))))
+                          (dired-buffers (cl-remove-if (lambda (entry) (memq (cdr entry) other-buffers))
+                                                       dired-buffers))
+                          ;; Dired reuses listings by path, and Dirvish reuses
+                          ;; the inherited session when the pane first splits.
+                          (dirvish--props
+                           (if (and dirvish-override-dired-mode
+                                    (memq (current-buffer) other-buffers))
+                               (list (cons :dv (dv-id (dirvish--new))))
+                             dirvish--props)))
                      (dired resolved))
                  (dirvish resolved)))
              (set-buffer (window-buffer (selected-window)))

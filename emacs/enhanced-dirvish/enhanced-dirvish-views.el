@@ -87,6 +87,49 @@
 (defvar-local enhanced-dirvish-local-filter nil
   "Active filter string inside current pane buffer.")
 
+(defvar-local enhanced-dirvish-view--filter-count nil
+  "Number of filenames matching the filter, or nil when it is clear.")
+
+(defvar-local enhanced-dirvish-view--entry-cache nil
+  "Unfiltered entries from the last Icons or Compact render.")
+
+(defvar-local enhanced-dirvish-view--visible-entries nil
+  "Entries shown by the last Icons or Compact render, in navigation order.")
+
+(defun enhanced-dirvish-view--filterable-p ()
+  "Return non-nil in a directory file listing."
+  (derived-mode-p 'dired-mode 'enhanced-dirvish-compact-mode 'enhanced-dirvish-icons-mode))
+
+(defun enhanced-dirvish-view--highlight-filter (label)
+  "Highlight literal filename matches in LABEL, preserving its existing faces."
+  (unless (string-empty-p (or enhanced-dirvish-local-filter ""))
+    (let ((case-fold-search t)
+          (pattern (regexp-quote enhanced-dirvish-local-filter))
+          (start 0))
+      (save-match-data
+        (while (string-match pattern label start)
+          (setq start (match-end 0))
+          (put-text-property (match-beginning 0) start 'enhanced-dirvish-filter-match t label)))))
+  label)
+
+(defun enhanced-dirvish-view--filter-match-overlay (beg end)
+  "Highlight a filename match between BEG and END above the selection face."
+  (let ((overlay (make-overlay beg end)))
+    (overlay-put overlay 'enhanced-dirvish-filter t)
+    (overlay-put overlay 'evaporate t)
+    (overlay-put overlay 'priority 70)
+    (overlay-put overlay 'face 'match)))
+
+(defun enhanced-dirvish-view--highlight-rendered-matches ()
+  "Highlight filter matches in the rendered Compact or Icons labels."
+  (when enhanced-dirvish-local-filter
+    (let ((pos (point-min)))
+      (while (< pos (point-max))
+        (let ((end (next-single-property-change pos 'enhanced-dirvish-filter-match nil (point-max))))
+          (when (get-text-property pos 'enhanced-dirvish-filter-match)
+            (enhanced-dirvish-view--filter-match-overlay pos end))
+          (setq pos end))))))
+
 (defvar-local enhanced-dirvish-visual-anchor nil
   "File path where 10xer visual selection started.")
 
@@ -263,6 +306,7 @@ into \"dir\" so `enhanced-dirvish-goto-file' could never land on them anyway."
     (or (get-text-property (point) 'enhanced-dirvish-entry)
         (get-text-property (line-beginning-position) 'enhanced-dirvish-entry)
         (and (derived-mode-p 'dired-mode)
+             (not (and enhanced-dirvish-local-filter (invisible-p (line-beginning-position))))
              (enhanced-dirvish-view--dired-entry-at-point))
         (when-let ((tr (get-text-property (line-beginning-position) 'enhanced-dirvish-trash-item)))
           (plist-get tr :file))
@@ -311,25 +355,30 @@ into \"dir\" so `enhanced-dirvish-goto-file' could never land on them anyway."
   (and path (directory-file-name (expand-file-name path))))
 
 (defun enhanced-dirvish-marked-files-only ()
-  "Return explicitly marked paths in the current browser buffer, or nil."
-  (cond
-   ((derived-mode-p 'dired-mode)
-    (let ((marked (ignore-errors (dired-get-marked-files nil nil nil t))))
-      (cond
-       ((and marked (eq (car marked) t)) (cdr marked))
-       ((and marked
-             (save-excursion
-               (goto-char (point-min))
-               (re-search-forward dired-re-mark nil t)))
-        marked))))
-   ((derived-mode-p 'enhanced-dirvish-compact-mode 'enhanced-dirvish-icons-mode)
-    (when-let ((m (bound-and-true-p enhanced-dirvish-marked-entries)))
-      (cl-remove-if-not #'file-exists-p (reverse m))))))
+  "Return explicitly marked paths visible under the active filename filter."
+  (let ((marked
+         (cond
+          ((derived-mode-p 'dired-mode)
+           (let ((marked (ignore-errors (dired-get-marked-files nil nil nil t))))
+             (cond
+              ((and marked (eq (car marked) t)) (cdr marked))
+              ((and marked
+                    (save-excursion
+                      (goto-char (point-min))
+                      (re-search-forward dired-re-mark nil t)))
+               marked))))
+          ((derived-mode-p 'enhanced-dirvish-compact-mode 'enhanced-dirvish-icons-mode)
+           (when-let* ((m (bound-and-true-p enhanced-dirvish-marked-entries)))
+             (cl-remove-if-not #'file-exists-p (reverse m)))))))
+    (if (and marked enhanced-dirvish-local-filter)
+        (let ((visible (enhanced-dirvish-view--entry-order)))
+          (cl-remove-if-not (lambda (path) (member path visible)) marked))
+      marked)))
 
 (defun enhanced-dirvish-selected-files ()
   "Return marked file paths in current Enhanced Dirvish view, or file at point."
   (or (enhanced-dirvish-marked-files-only)
-      (when-let ((cur (enhanced-dirvish-current-file)))
+      (when-let* ((cur (enhanced-dirvish-current-file)))
         (list cur))))
 
 (defvar-local enhanced-dirvish--selection-overlays nil
@@ -684,8 +733,9 @@ With KNOWN-P, DIR-P is taken as the answer and PATH is never statted."
     ('code "Code & Config")
     (_ "Other Files")))
 
-(defun enhanced-dirvish-list-directory-entries (dir &optional prefs)
+(defun enhanced-dirvish-list-directory-entries (dir &optional prefs unfiltered)
   "Return sorted entry plists for DIR honoring PREFS & active filter.
+With UNFILTERED, include all entries allowed by the listing preferences.
 Each plist contains (:name :path :dir-p :size :mtime :ctime :ext :group)."
   (let* ((p (or prefs (enhanced-dirvish-prefs)))
          (show-hidden (enhanced-dirvish-prefs-show-hidden p))
@@ -715,7 +765,8 @@ Each plist contains (:name :path :dir-p :size :mtime :ctime :ext :group)."
                   (condition-case nil
                       (directory-files dir nil "\\`[^.]\\|\\`.[^.]" t)
                     (error nil)))))
-         (flt (when (and enhanced-dirvish-local-filter (not (string-empty-p enhanced-dirvish-local-filter)))
+         (flt (when (and (not unfiltered) enhanced-dirvish-local-filter
+                         (not (string-empty-p enhanced-dirvish-local-filter)))
                 enhanced-dirvish-local-filter))
          entries)
     (dolist (n names)
@@ -1110,7 +1161,9 @@ Return the snapshot, if any."
                         (concat
                          (propertize " " 'face 'enhanced-dirvish-pill-filter)
                          (enhanced-dirvish-icon-glyph 'search 'enhanced-dirvish-pill-filter "Filter:")
-                         (propertize (format " %s " enhanced-dirvish-local-filter)
+                         (propertize (format " %s%s " enhanced-dirvish-local-filter
+                                             (if (eql enhanced-dirvish-view--filter-count 0)
+                                                 " · No matching files" ""))
                                      'face 'enhanced-dirvish-pill-filter)))))
     (concat (or pane-badge "") " " crumbs (when filter-pill (concat "  " filter-pill)))))
 
@@ -1459,28 +1512,52 @@ In Columns, List, Compact and Icons views."
   "Fit NAME within MAXW display columns unless FULL-P is non-nil."
   (if full-p name (truncate-string-to-width name maxw nil nil "…")))
 
-(defun enhanced-dirvish-compact-render (&optional dir)
-  "Render DIR into vertical top-to-bottom, left-to-right columns."
+(defun enhanced-dirvish-view--entries-for-render (dir prefs reuse-listing)
+  "Return the displayed entries for DIR and PREFS.
+REUSE-LISTING applies the query to the existing listing without reading DIR."
+  (unless reuse-listing
+    (setq enhanced-dirvish-view--entry-cache
+          (mapcar (lambda (entry)
+                    (append entry (list :image nil :glyph
+                                        (enhanced-dirvish-file--glyph
+                                         (plist-get entry :path) (plist-get entry :dir-p)))))
+                  (enhanced-dirvish-list-directory-entries dir prefs t))))
+  (let* ((case-fold-search t)
+         (pattern (and enhanced-dirvish-local-filter
+                       (regexp-quote enhanced-dirvish-local-filter)))
+         (entries (if pattern
+                      (cl-remove-if-not
+                       (lambda (entry) (string-match-p pattern (plist-get entry :name)))
+                       enhanced-dirvish-view--entry-cache)
+                    enhanced-dirvish-view--entry-cache)))
+    (setq enhanced-dirvish-view--visible-entries entries
+          enhanced-dirvish-view--filter-count (and pattern (length entries)))
+    entries))
+
+(defun enhanced-dirvish-compact-render (&optional dir reuse-listing)
+  "Render DIR into columns, using the cached entries when REUSE-LISTING is set."
   (enhanced-dirvish--enforce-no-wrap)
   (let* ((d (or dir enhanced-dirvish-view-directory default-directory))
          (p (enhanced-dirvish-prefs))
          (full-p (enhanced-dirvish-prefs-compact-full-names p))
-         (entries (enhanced-dirvish-list-directory-entries d p))
+         (entries (enhanced-dirvish-view--entries-for-render d p reuse-listing))
          (cells
-          (mapcar
+          (cl-map 'vector
            (lambda (e)
              (let* ((path (plist-get e :path))
                     (dir-p (plist-get e :dir-p))
                     (marked (member path enhanced-dirvish-marked-entries))
                     (prefix (concat (propertize (if marked "*" " ") 'face 'dired-marked)
-                                    (enhanced-dirvish-file--glyph path dir-p) " "))
-                    (shown (enhanced-dirvish-compact--fit-name (plist-get e :name)
-                                                    (- 26 (string-width prefix) 1) full-p))
+                                    (plist-get e :glyph) " "))
                     (face (cond (marked 'dired-marked)
                                 ((enhanced-dirvish-file--badge-face path))
                                 (dir-p 'dired-directory)
                                 (t 'default)))
-                    (cell (concat prefix (propertize shown 'face face 'enhanced-dirvish-entry-label t))))
+                    (label (enhanced-dirvish-view--highlight-filter
+                            (propertize (plist-get e :name) 'face face)))
+                    (shown (enhanced-dirvish-compact--fit-name
+                            label (- 26 (string-width prefix) 1) full-p))
+                    (cell (concat prefix (propertize shown 'enhanced-dirvish-entry-label t))))
                (add-text-properties 0 (length cell)
                                     (append (list 'enhanced-dirvish-entry path
                                                   'enhanced-dirvish-entry-dir dir-p
@@ -1489,13 +1566,14 @@ In Columns, List, Compact and Icons views."
                                     cell)
                cell))
            entries))
+         (count (length cells))
          (rows (max 6 (- (window-body-height nil 'remap) 2)))
          ;; Full names must fit the stride too; capping only the spacing lets
          ;; a long name push every later cell on its row out of alignment.
          (cell-w (if full-p
-                     (if cells (+ 2 (apply #'max (mapcar #'string-width cells))) 21)
+                     (if (> count 0) (+ 2 (apply #'max (mapcar #'string-width cells))) 21)
                    26))
-         (ncols (max 1 (ceiling (max 1 (length entries)) (float rows))))
+         (ncols (max 1 (ceiling (max 1 count) (float rows))))
          (scale-align-p (and (display-graphic-p) (bound-and-true-p text-scale-mode)))
          (inhibit-read-only t)
          (saved-view (enhanced-dirvish-view--same-dir-viewport d))
@@ -1508,21 +1586,22 @@ In Columns, List, Compact and Icons views."
     (dotimes (r rows)
       (dotimes (c ncols)
         (let ((idx (+ (* c rows) r)))
-          (when (< idx (length entries))
-            (let* ((cell (nth idx cells))
+          (when (< idx count)
+            (let* ((cell (aref cells idx))
                    (pad (max 1 (- cell-w (string-width cell))))
                    (col (* (1+ c) cell-w))
                    (align (if scale-align-p (cons col 'width) col)))
               (insert cell (propertize (make-string pad ?\s)
                                       'display `(space :align-to ,align)))))))
       (insert "\n"))
+    (enhanced-dirvish-view--highlight-rendered-matches)
     (goto-char (point-min))
     (cond
      (saved-view (enhanced-dirvish-mouse--clear-focus saved-view))
      ((and cur (enhanced-dirvish-goto-file cur)))
      (entries (enhanced-dirvish-goto-file (plist-get (car entries) :path)))
      (t (enhanced-dirvish-view--update-selection-highlight)))
-    (when (fboundp 'enhanced-dirvish-watch-sync)
+    (when (and (not reuse-listing) (fboundp 'enhanced-dirvish-watch-sync))
       (enhanced-dirvish-watch-sync (current-buffer)))))
 
 (defun enhanced-dirvish-compact-refresh ()
@@ -1534,7 +1613,7 @@ In Columns, List, Compact and Icons views."
 (defun enhanced-dirvish-compact--jump-offset (delta-items)
   "Move cursor by DELTA-ITEMS across Compact column cells."
   (when enhanced-dirvish-view-directory
-    (let ((entries (enhanced-dirvish-list-directory-entries enhanced-dirvish-view-directory))
+    (let ((entries enhanced-dirvish-view--visible-entries)
           (cur (enhanced-dirvish-current-file)))
       (when entries
         (let* ((paths (mapcar (lambda (e) (plist-get e :path)) entries))
@@ -1681,12 +1760,12 @@ Its font family and tint are kept."
                              (enhanced-dirvish-icons-render d))))))
                    buf dir)))))
 
-(defun enhanced-dirvish-icons-render (&optional dir)
-  "Render aligned, centered thumbnail/icon grid cards for DIR into current buffer."
+(defun enhanced-dirvish-icons-render (&optional dir reuse-listing)
+  "Render icon grid cards for DIR, using cached entries if REUSE-LISTING is set."
   (enhanced-dirvish--enforce-no-wrap)
   (let* ((d (or dir enhanced-dirvish-view-directory default-directory))
          (p (enhanced-dirvish-prefs))
-         (entries (enhanced-dirvish-list-directory-entries d p))
+         (entries (enhanced-dirvish-view--entries-for-render d p reuse-listing))
          (thumb-px (max 32 (min 256 (or (enhanced-dirvish-prefs-icons-thumbnail-size p) 64))))
          (graphic-p (display-graphic-p))
          (win (selected-window))
@@ -1723,7 +1802,7 @@ Its font family and tint are kept."
              (name (plist-get e :name))
              (dir-p (plist-get e :dir-p))
              (marked (member path enhanced-dirvish-marked-entries))
-             (thumb (when (and (not dir-p)
+             (thumb (when (and (not reuse-listing) (not dir-p)
                                graphic-p
                                (enhanced-dirvish-prefs-show-thumbnails p))
                       (or (enhanced-dirvish-thumbnail-maybe-generate
@@ -1732,12 +1811,14 @@ Its font family and tint are kept."
                              (enhanced-dirvish-icons--schedule-refresh buf d)))
                           (let ((cand (enhanced-dirvish-thumbnail-path path thumb-px)))
                             (when (file-exists-p cand) cand)))))
-             (img (when (and thumb (image-type-available-p 'png))
-                    (create-image thumb 'png nil
-                                  :max-height thumb-px :max-width thumb-px :ascent 85)))
+             (img (if reuse-listing
+                      (plist-get e :image)
+                    (when (and thumb (image-type-available-p 'png))
+                      (create-image thumb 'png nil
+                                    :max-height thumb-px :max-width thumb-px :ascent 85))))
              (icon-str (if img
                            (propertize " " 'display img)
-                         (enhanced-dirvish-icons--scale-glyph (enhanced-dirvish-file--glyph path dir-p) thumb-px)))
+                         (enhanced-dirvish-icons--scale-glyph (plist-get e :glyph) thumb-px)))
              (icon-w (if graphic-p
                          (if img
                              (round (or (car (ignore-errors (image-size img t))) thumb-px))
@@ -1749,8 +1830,9 @@ Its font family and tint are kept."
                          ((enhanced-dirvish-file--badge-face path))
                          (dir-p 'dired-directory)
                          (t 'default)))
-             (wrapped (enhanced-dirvish-icons--wrap-name name (if marked (- max-lbl-chars 2) max-lbl-chars)))
-             (l1-raw (concat (if marked "✓ " "") (car wrapped)))
+             (label (enhanced-dirvish-view--highlight-filter (propertize name 'face face)))
+             (wrapped (enhanced-dirvish-icons--wrap-name label (if marked (- max-lbl-chars 2) max-lbl-chars)))
+             (l1-raw (concat (if marked (propertize "✓ " 'face face) "") (car wrapped)))
              (l2-raw (cadr wrapped))
              (props (append (list 'enhanced-dirvish-entry path
                                   'enhanced-dirvish-entry-dir dir-p
@@ -1760,8 +1842,8 @@ Its font family and tint are kept."
                             (when dir-p '(pointer hand))))
              (icon-cell (apply #'propertize icon-str props))
              (l1-text (if graphic-p
-                          (enhanced-dirvish-icons--fit-gui-label (propertize l1-raw 'face face) (- tile-px char-w))
-                        (propertize l1-raw 'face face)))
+                          (enhanced-dirvish-icons--fit-gui-label l1-raw (- tile-px char-w))
+                        l1-raw))
              (l1-cell (apply #'propertize l1-text (append (list 'enhanced-dirvish-grid-label t) props)))
              (l1-w (if graphic-p
                        (round (if (fboundp 'string-pixel-width)
@@ -1770,8 +1852,8 @@ Its font family and tint are kept."
                      (string-width l1-cell)))
              (l2-text (when l2-raw
                         (if graphic-p
-                            (enhanced-dirvish-icons--fit-gui-label (propertize l2-raw 'face face) (- tile-px char-w))
-                          (propertize l2-raw 'face face))))
+                            (enhanced-dirvish-icons--fit-gui-label l2-raw (- tile-px char-w))
+                          l2-raw)))
              (l2-cell (when l2-text
                         (apply #'propertize l2-text (append (list 'enhanced-dirvish-grid-label-cont t) props))))
              (l2-w (if l2-cell
@@ -1781,6 +1863,7 @@ Its font family and tint are kept."
                                     (* (string-width l2-cell) char-w)))
                          (string-width l2-cell))
                      0)))
+        (unless reuse-listing (setf (plist-get e :image) img))
         (push (list :icon icon-cell :icon-w icon-w
                     :l1 l1-cell :l1-w l1-w
                     :l2 l2-cell :l2-w l2-w)
@@ -1788,9 +1871,13 @@ Its font family and tint are kept."
         (setq idx (1+ idx))))
     (setq cards (nreverse cards))
     (if (null cards)
-        (insert "\n" (propertize "  (Empty folder)\n" 'face 'shadow))
+        (insert "\n" (propertize (if enhanced-dirvish-local-filter
+                                       "  No matching files\n"
+                                     "  (Empty folder)\n")
+                                 'face 'shadow))
       (insert "\n")
-      (let ((emit-line
+      (let ((remaining (length cards))
+            (emit-line
              (lambda (row key w-key)
                (let ((cur-col 0))
                  (dotimes (c (length row))
@@ -1812,21 +1899,23 @@ Its font family and tint are kept."
                            (setq cur-col (+ start-col w)))))))
                  (insert "\n")))))
         (while cards
-          (let* ((take-n (min ncols (length cards)))
+          (let* ((take-n (min ncols remaining))
                  (row (cl-subseq cards 0 take-n)))
+            (cl-decf remaining take-n)
             (setq cards (nthcdr take-n cards))
             (funcall emit-line row :icon :icon-w)
             (funcall emit-line row :l1 :l1-w)
             (when (cl-some (lambda (c) (plist-get c :l2)) row)
               (funcall emit-line row :l2 :l2-w))
             (insert "\n")))))
+    (enhanced-dirvish-view--highlight-rendered-matches)
     (goto-char (point-min))
     (cond
      (saved-view (enhanced-dirvish-mouse--clear-focus saved-view))
      ((and cur (enhanced-dirvish-goto-file cur)))
      ((> enhanced-dirvish-icons--count 0) (enhanced-dirvish-icons--goto-index 0))
      (t (enhanced-dirvish-icons--update-selection-highlight)))
-    (when (fboundp 'enhanced-dirvish-watch-sync)
+    (when (and (not reuse-listing) (fboundp 'enhanced-dirvish-watch-sync))
       (enhanced-dirvish-watch-sync (current-buffer)))))
 
 (defun enhanced-dirvish-icons-refresh ()
@@ -2014,9 +2103,7 @@ Its font family and tint are kept."
       (nreverse out)))
    ((derived-mode-p 'enhanced-dirvish-compact-mode 'enhanced-dirvish-icons-mode)
     (mapcar (lambda (e) (plist-get e :path))
-            (enhanced-dirvish-list-directory-entries
-             (or enhanced-dirvish-view-directory default-directory)
-             (enhanced-dirvish-prefs))))))
+            enhanced-dirvish-view--visible-entries))))
 
 (defun enhanced-dirvish-view--set-entry-mark (path mark-p &optional no-refresh)
   "Mark or unmark PATH according to MARK-P across all Enhanced Dirvish views."
@@ -2045,8 +2132,8 @@ Its font family and tint are kept."
 (defun enhanced-dirvish-view--refresh-after-mark ()
   "Refresh visual marks, selection overlays, and footer count."
   (cond
-   ((derived-mode-p 'enhanced-dirvish-compact-mode) (enhanced-dirvish-compact-refresh))
-   ((derived-mode-p 'enhanced-dirvish-icons-mode) (enhanced-dirvish-icons-refresh)))
+   ((derived-mode-p 'enhanced-dirvish-compact-mode) (enhanced-dirvish-compact-render nil t))
+   ((derived-mode-p 'enhanced-dirvish-icons-mode) (enhanced-dirvish-icons-render nil t)))
   (enhanced-dirvish-view--update-selection-highlight)
   (force-mode-line-update t))
 

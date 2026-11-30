@@ -190,27 +190,141 @@
 
 ;;;; Folder-Scoped Filter (`f' / `C-f' / `s' Subfolders)
 
+(defconst enhanced-dirvish-filter-minibuffer-map
+  (let ((map (make-sparse-keymap)))
+    (set-keymap-parent map minibuffer-local-map)
+    (define-key map (kbd "<down>") #'exit-minibuffer)
+    (define-key map (kbd "<escape>") #'abort-recursive-edit)
+    map)
+  "Keymap for editing a live filename filter.")
+
+(defun enhanced-dirvish-filter--remove-dired-overlays ()
+  "Remove this filter's overlays from the Dired listing."
+  (remove-overlays (point-min) (point-max) 'enhanced-dirvish-filter t))
+
+(defun enhanced-dirvish-filter--apply-dired ()
+  "Filter the displayed Dired rows using the current filename query."
+  (enhanced-dirvish-filter--remove-dired-overlays)
+  (when enhanced-dirvish-local-filter
+    (add-to-invisibility-spec 'enhanced-dirvish-filter)
+    (let ((case-fold-search t)
+          (pattern (regexp-quote enhanced-dirvish-local-filter))
+          (directory (expand-file-name default-directory))
+          first
+          (count 0))
+      (save-excursion
+        (goto-char (point-min))
+        (while (not (eobp))
+          (let ((line (point))
+                (next (line-beginning-position 2)))
+            (when-let* ((beg (dired-move-to-filename))
+                        (end (dired-move-to-end-of-filename t)))
+              (let ((path (enhanced-dirvish-view--dired-entry-at-point)))
+                (if (and path
+                         (equal (file-name-directory (expand-file-name path)) directory)
+                         (string-match-p pattern (file-name-nondirectory path)))
+                    (unless (invisible-p line)
+                      (cl-incf count)
+                      (unless first (setq first beg))
+                      (save-match-data
+                        (let ((name (buffer-substring-no-properties beg end))
+                              (offset 0))
+                          (while (string-match pattern name offset)
+                            (setq offset (match-end 0))
+                            (enhanced-dirvish-view--filter-match-overlay
+                             (+ beg (match-beginning 0)) (+ beg offset))))))
+                  (let ((overlay (make-overlay line next)))
+                    (overlay-put overlay 'enhanced-dirvish-filter t)
+                    (overlay-put overlay 'invisible 'enhanced-dirvish-filter)))))
+            (goto-char next))))
+      (setq enhanced-dirvish-view--filter-count count)
+      (unless (enhanced-dirvish-current-file)
+        (goto-char (or first (point-max)))))))
+
+(defun enhanced-dirvish-filter--set-query (query)
+  "Apply the literal filename QUERY to the current folder."
+  (let ((value (unless (string-empty-p query) query)))
+    (unless (equal value enhanced-dirvish-local-filter)
+      (setq enhanced-dirvish-local-filter value
+            enhanced-dirvish-view--filter-count nil)
+      (cond
+       ((derived-mode-p 'dired-mode)
+        (add-hook 'dired-after-readin-hook #'enhanced-dirvish-filter--apply-dired 90 t)
+        (add-hook 'change-major-mode-hook #'enhanced-dirvish-filter--remove-dired-overlays nil t)
+        (enhanced-dirvish-filter--apply-dired))
+       ((derived-mode-p 'enhanced-dirvish-compact-mode)
+        (enhanced-dirvish-compact-render nil t))
+       ((derived-mode-p 'enhanced-dirvish-icons-mode)
+        (enhanced-dirvish-icons-render nil t)))
+      (enhanced-dirvish-view--update-selection-highlight)
+      (force-mode-line-update t))))
+
+(defun enhanced-dirvish-filter--read (&optional initial)
+  "Edit a live filename filter in the minibuffer, starting with INITIAL.
+RET or Down focuses the first match.  Escape or C-g clears the filter."
+  (interactive)
+  (unless (enhanced-dirvish-view--filterable-p)
+    (user-error "Open a directory listing to filter filenames"))
+  (let* ((window (selected-window))
+         (buffer (current-buffer))
+         (original (enhanced-dirvish-current-file))
+         (input (or initial enhanced-dirvish-local-filter ""))
+         (apply-query
+          (lambda (query)
+            (when (and (window-live-p window) (eq (window-buffer window) buffer))
+              (with-selected-window window
+                (enhanced-dirvish-filter--set-query query)))))
+         accepted)
+    (unwind-protect
+        (condition-case nil
+            (progn
+              (funcall apply-query input)
+              (minibuffer-with-setup-hook
+                  (lambda ()
+                    (add-hook 'after-change-functions
+                              (lambda (&rest _)
+                                (funcall apply-query (minibuffer-contents-no-properties)))
+                              nil t))
+                (read-from-minibuffer "Filter filenames: " input enhanced-dirvish-filter-minibuffer-map))
+              (setq accepted t))
+          (quit nil))
+      (when (and (window-live-p window) (eq (window-buffer window) buffer))
+        (with-selected-window window
+          (if accepted
+              (when-let* ((first (car (enhanced-dirvish-view--entry-order))))
+                (enhanced-dirvish-goto-file first))
+            (enhanced-dirvish-filter--set-query "")
+            (enhanced-dirvish-goto-file original))
+          (enhanced-dirvish-view--sync-preview-on-move))))))
+
+(defun enhanced-dirvish-filter--type ()
+  "Start the filename filter with the character just typed."
+  (interactive)
+  (when (characterp last-command-event)
+    (enhanced-dirvish-filter--read
+     (concat enhanced-dirvish-local-filter (string last-command-event)))))
+
 (defun enhanced-dirvish-clear-filter ()
   "Clear active folder filter in current pane."
   (interactive)
-  (setq-local enhanced-dirvish-local-filter nil)
-  (cond
-   ((derived-mode-p 'dired-mode)
-    (when (fboundp 'dirvish-narrow) (revert-buffer)))
-   ((derived-mode-p 'enhanced-dirvish-compact-mode) (enhanced-dirvish-compact-refresh))
-   ((derived-mode-p 'enhanced-dirvish-icons-mode) (enhanced-dirvish-icons-refresh)))
-  (force-mode-line-update)
+  (if enhanced-dirvish-local-filter
+      (progn
+        (enhanced-dirvish-filter--set-query "")
+        (unless (enhanced-dirvish-current-file)
+          (enhanced-dirvish-goto-file (car (enhanced-dirvish-view--entry-order))))
+        (enhanced-dirvish-view--sync-preview-on-move))
+    (when (and (derived-mode-p 'dired-mode) (dirvish-prop :narrow-info))
+      (dirvish-prop :narrow-info nil)
+      (revert-buffer)))
   (message "Filter cleared"))
 
 (defun enhanced-dirvish-filter-pane (&optional include-subfolders)
-  "Filter the current folder via `dirvish-narrow' or a live match.
-`s' includes subfolders."
+  "Filter the current folder live, or INCLUDE-SUBFOLDERS in a search."
   (interactive "P")
-  (if (and (not include-subfolders)
-           (not (enhanced-dirvish-ui-mouse-p))
-           (derived-mode-p 'dired-mode)
-           (fboundp 'dirvish-narrow))
-      (call-interactively #'dirvish-narrow)
+  (if (and (enhanced-dirvish-view--filterable-p)
+           (not include-subfolders)
+           (not (enhanced-dirvish-ui-mouse-p)))
+      (enhanced-dirvish-filter--read)
     (let* ((dir (expand-file-name default-directory)) ; fd does not expand `~/'
            (q (enhanced-dirvish-ui-read-string (if include-subfolders "Filter incl. subfolders: " "Filter folder: ")))
            (subp (or include-subfolders (enhanced-dirvish-prefs-filter-include-subfolders (enhanced-dirvish-prefs)))))

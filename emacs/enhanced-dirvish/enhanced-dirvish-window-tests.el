@@ -68,6 +68,70 @@
   (sort (mapcar (lambda (w) (window-parameter w 'enhanced-dirvish-window-role))
                 (enhanced-dirvish-windows--owned group)) #'string<))
 
+(ert-deftest enhanced-dirvish-test-window-live-filename-filter ()
+  (dolist (mode '(columns list compact icons))
+    (enhanced-dirvish-window-test--with-browser mode
+      (let* ((listing (current-buffer))
+             (sample (expand-file-name "sample.txt" directory))
+             (folder (expand-file-name "literature" directory))
+             observations
+             (observe
+              (lambda ()
+                (let ((text (minibuffer-contents-no-properties)))
+                  (with-current-buffer listing
+                    (let ((state (list text enhanced-dirvish-view--filter-count)))
+                      (unless (equal state (car observations))
+                        (push state observations)))))))
+             (minibuffer-setup-hook
+              (cons (lambda ()
+                      (funcall observe)
+                      (add-hook 'post-command-hook observe nil t))
+                    minibuffer-setup-hook)))
+        (dolist (key '("L" "m" "[" "é"))
+          (should (eq (key-binding (kbd key)) #'enhanced-dirvish-filter--type)))
+        (enhanced-dirvish-view--set-entry-mark folder t)
+        (cl-letf (((symbol-function 'enhanced-dirvish-list-directory-entries)
+                   (lambda (&rest _) (ert-fail "Filtering should reuse the current listing"))))
+          (execute-kbd-macro (kbd "L e x DEL <down>")))
+        (should (equal (nreverse observations) '(("L" 2) ("Le" 1) ("Lex" 0) ("Le" 1))))
+        (should (equal (enhanced-dirvish-view--entry-order) (list sample)))
+        (should (equal (enhanced-dirvish-current-file) sample))
+        (should (equal (enhanced-dirvish-selected-files) (list sample)))
+        (save-excursion
+          (goto-char (point-min))
+          (search-forward "sample.txt")
+          (should (memq 'match (ensure-list (get-char-property (- (point) 6) 'face)))))
+        (when (derived-mode-p 'dired-mode)
+          (revert-buffer t t)
+          (should (equal (enhanced-dirvish-view--entry-order) (list sample))))
+        (execute-kbd-macro (kbd "<escape>"))
+        (should-not enhanced-dirvish-local-filter)
+        (should (= 2 (length (enhanced-dirvish-view--entry-order))))
+        (execute-kbd-macro (kbd "l [ <escape>"))
+        (should-not enhanced-dirvish-local-filter)
+        (enhanced-dirvish-tenxer-mode 1)
+        (should (eq (key-binding (kbd "l")) #'enhanced-dirvish-tree-expand-or-open))
+        (execute-kbd-macro (kbd "f [ RET"))
+        (should (equal enhanced-dirvish-local-filter "["))
+        (should-not (enhanced-dirvish-view--entry-order))))))
+
+(ert-deftest enhanced-dirvish-test-window-filename-filter-split-scope ()
+  (dolist (mode '(columns list compact icons))
+    (enhanced-dirvish-window-test--with-browser mode
+      (let ((primary (current-buffer)))
+        (enhanced-dirvish-toggle-extra-pane)
+        (should-not (eq primary (current-buffer)))
+        (execute-kbd-macro (kbd "l e RET"))
+        (should (= 1 (length (enhanced-dirvish-view--entry-order))))
+        (with-current-buffer primary
+          (should-not enhanced-dirvish-local-filter)
+          (should (= 2 (length (enhanced-dirvish-view--entry-order)))))
+        (enhanced-dirvish-open-location (expand-file-name "literature" directory))
+        (should-not enhanced-dirvish-local-filter)
+        (enhanced-dirvish-open-location directory)
+        (should-not enhanced-dirvish-local-filter)
+        (should (= 2 (length (enhanced-dirvish-view--entry-order))))))))
+
 (ert-deftest enhanced-dirvish-test-window-f3-keeps-sidebar-width ()
   "F3 halves pane 1 only; the sidebar on the left keeps its width.
 The user's report: opening the split pane resized the leftmost pane, the

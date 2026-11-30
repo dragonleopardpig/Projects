@@ -295,9 +295,7 @@ Keys: `t' terminal, `c' compress, `e'/`E' extract, `1'..`9', `.'."
   "Clear explicit selection and any active folder filter."
   (interactive)
   (enhanced-dirvish-clear-all-marks)
-  ;; Dirvish narrowing stores its filter in Dirvish properties instead of
-  ;; `enhanced-dirvish-local-filter'; retain Escape's directory refresh there.
-  (when (or enhanced-dirvish-local-filter (derived-mode-p 'dired-mode))
+  (when (or enhanced-dirvish-local-filter (dirvish-prop :narrow-info))
     (enhanced-dirvish-clear-filter)))
 
 ;;;; Dynamic Transient Context Menu & Quick Hub (`Menu` / `S-F10` / `<mouse-3>`)
@@ -698,7 +696,8 @@ Shift-F10."
                     ("C-t / C-w / C-S-t" "New Tab / Close Tab / Reopen Closed Tab")
                     ("C-TAB / C-S-TAB" "Next / Previous Tab"))
                    ("FILES, SEARCH & ACTIONS"
-                    (,(if tenx "C-k / f / s" "C-k / C-f") "Global Recursive Search / Filter Folder (10xer s: Include Subfolders)")
+                    (,(if tenx "f" "Type a filename fragment / C-f") "Live filename filter. RET or Down picks the first match. ESC clears.")
+                    (,(if tenx "C-k / s" "C-k") "Global Recursive Search (10xer s includes subfolders in the filter)")
                     ("10xer: / / M-? / n / N" "Incremental Find / Backward Find / Repeat Forward / Backward")
                     ("y / x / p / P" ,(concat "Copy / Cut / Paste Keep Both / Paste Replace (10xer; Default: "
                                               (if enhanced-dirvish-file-manager-keys "C-c c/x/v" "context menu") ")"))
@@ -918,19 +917,30 @@ Shift-F10."
     map)
   "Enhanced Dirvish 10xer overlay keymap for `enhanced-dirvish-tenxer-mode'.")
 
+(defvar enhanced-dirvish-type-filter-keymap
+  (let* ((map (make-keymap))
+         (characters (cadr map)))
+    (set-char-table-range characters '(33 . 126) #'enhanced-dirvish-filter--type)
+    (set-char-table-range characters '(160 . #x10ffff) #'enhanced-dirvish-filter--type)
+    (set-char-table-range characters ?? nil)
+    map)
+  "Printable keys that start a filename filter in desktop directory views.")
+
 (define-minor-mode enhanced-dirvish-tenxer-mode
   "10xer modal overlay above `enhanced-dirvish-mode' while `tenxer-mode' is t."
   :lighter " 10X"
   :keymap enhanced-dirvish-10xer-keymap
   ;; The base minor mode can appear before this mode in Emacs's map order.
-  ;; Compose its buffer-local map explicitly so every 10xer override wins,
-  ;; including C-r/C-d/C-f, on first load and on live reload alike.
+  ;; Compose the active buffer-local map so letter commands or the desktop
+  ;; filename filter take precedence over the underlying view's bindings.
   (setq-local minor-mode-overriding-map-alist
               (assq-delete-all 'enhanced-dirvish-mode
                                minor-mode-overriding-map-alist))
-  (when enhanced-dirvish-tenxer-mode
-    (push (cons 'enhanced-dirvish-mode
-                (make-composed-keymap enhanced-dirvish-10xer-keymap enhanced-dirvish-default-keymap))
+  (when-let* ((map (cond (enhanced-dirvish-tenxer-mode enhanced-dirvish-10xer-keymap)
+                        ((and (bound-and-true-p enhanced-dirvish-mode)
+                              (enhanced-dirvish-view--filterable-p))
+                         enhanced-dirvish-type-filter-keymap))))
+    (push (cons 'enhanced-dirvish-mode (make-composed-keymap map enhanced-dirvish-default-keymap))
           minor-mode-overriding-map-alist)))
 
 (define-minor-mode enhanced-dirvish-mode
