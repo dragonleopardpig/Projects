@@ -1,4 +1,4 @@
-"""Stream the local Shared Files folder state without exposing the API key."""
+"""Stream local and peer status for Shared Files without exposing the API key."""
 
 from http.client import HTTPConnection, HTTPException
 import json
@@ -8,7 +8,10 @@ from xml.etree import ElementTree
 
 FOLDER = "shared-files"
 CONFIG = Path.home() / ".local/state/syncthing/config.xml"
-EVENTS = "StateChanged,FolderSummary,DeviceConnected,DeviceDisconnected,ConfigSaved"
+EVENTS = (
+    "StateChanged,FolderSummary,FolderCompletion,RemoteDownloadProgress,"
+    "DeviceConnected,DeviceDisconnected,ConfigSaved"
+)
 
 
 def get(api_key, path, timeout=4):
@@ -27,8 +30,8 @@ def snapshot(api_key):
     folder = get(api_key, f"config/folders/{FOLDER}")
     connections = get(api_key, "system/connections")["connections"]
     peers = connections.keys() & {device["deviceID"] for device in folder["devices"]}
-    connected = sum(connections[peer]["connected"] for peer in peers)
-    status = {"peers": len(peers), "connected": connected}
+    online = sorted(peer for peer in peers if connections[peer]["connected"])
+    status = {"peers": len(peers), "connected": len(online)}
     if folder.get("paused"):
         return dict(status, state="paused")
 
@@ -40,10 +43,24 @@ def snapshot(api_key):
     elif state == "idle":
         if not peers:
             state = "unshared"
-        elif not connected:
+        elif not online:
             state = "disconnected"
         elif pending:
             state = "pending"
+        else:
+            remaining = 0
+            waiting = len(peers) - len(online)
+            for peer in online:
+                completion = get(api_key, f"db/completion?folder={FOLDER}&device={peer}")
+                if completion["remoteState"] != "valid":
+                    waiting += 1
+                    continue
+                remaining += completion["needItems"] + completion["needDeletes"]
+            if remaining:
+                state = "peer-syncing"
+                status["peer_pending"] = remaining
+            elif waiting:
+                state = "peer-waiting"
     return dict(status, state=state, files=summary["localFiles"], pending=pending)
 
 
