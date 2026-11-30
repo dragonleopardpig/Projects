@@ -4,7 +4,9 @@
 to `"btrfs"` and the temporary `CRUCIAL-SSD-btrfs` flake output is gone (so
 `prepare` no longer applies).  **B6 done 2026-11-27** after four good boots: the
 ext4 image is gone and `sda3` is an empty FAT32 `CRUCIALDATA` again, so there is
-no rollback any more.  The LUKS header backup taken in B1 (it matches the live
+no rollback any more.  **2026-11-30**: the ext4 branch and the `crucialLayout`
+option were dropped from `layouts.nix`; the steps below are the record of how the
+move was made.  The LUKS header backup taken in B1 (it matches the live
 header) is kept root-only in
 `~/.local/state/crucial-migration/luks-header-backup/`.
 

@@ -38,6 +38,6 @@
     '';
   };
 
-  # Root filesystem + swap: layouts.nix (custom.crucialLayout, "btrfs" since
-  # the disk was migrated per MIGRATE.md on 2026-11-20).
+  # Root filesystem + swap: layouts.nix (btrfs since the disk was migrated per
+  # MIGRATE.md on 2026-11-20).
 }
