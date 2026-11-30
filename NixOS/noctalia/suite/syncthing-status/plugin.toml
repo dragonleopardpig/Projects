@@ -6,7 +6,7 @@ author = "local"
 license = "MIT"
 tags = ["bar", "sync"]
 icon = "cloud"
-description = "Shows the Shared Files folder status and opens the local Syncthing dashboard."
+description = "Shows the status of local Syncthing folders and opens the local Syncthing dashboard."
 
 [[widget]]
 id = "bar"

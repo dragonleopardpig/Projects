@@ -1,16 +1,20 @@
-"""Stream local and peer status for Shared Files without exposing the API key."""
+"""Stream folder and peer status without exposing the Syncthing API key."""
 
 from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
 import time
+from urllib.parse import urlencode
 from xml.etree import ElementTree
 
-FOLDER = "shared-files"
 CONFIG = Path.home() / ".local/state/syncthing/config.xml"
 EVENTS = (
-    "StateChanged,FolderSummary,FolderCompletion,RemoteDownloadProgress,"
+    "StateChanged,FolderSummary,FolderCompletion,DownloadProgress,RemoteDownloadProgress,"
     "DeviceConnected,DeviceDisconnected,ConfigSaved"
+)
+STATE_PRIORITY = (
+    "error", "syncing", "peer-syncing", "scanning", "pending", "peer-waiting",
+    "disconnected", "unshared", "paused",
 )
 
 
@@ -26,18 +30,32 @@ def get(api_key, path, timeout=4):
         connection.close()
 
 
-def snapshot(api_key):
-    folder = get(api_key, f"config/folders/{FOLDER}")
-    connections = get(api_key, "system/connections")["connections"]
-    peers = connections.keys() & {device["deviceID"] for device in folder["devices"]}
-    online = sorted(peer for peer in peers if connections[peer]["connected"])
-    status = {"peers": len(peers), "connected": len(online)}
+def folder_status(api_key, folder, peers, online):
+    folder_id = folder["id"]
+    status = {"label": folder.get("label") or folder_id}
     if folder.get("paused"):
         return dict(status, state="paused")
 
-    summary = get(api_key, f"db/status?folder={FOLDER}")
+    query = urlencode({"folder": folder_id})
+    summary = get(api_key, f"db/status?{query}")
     state = summary["state"]
     pending = summary["needTotalItems"]
+    completion_path = f"db/completion?{query}"
+    status["local_completion"] = get(api_key, completion_path)["completion"]
+    remaining = 0
+    waiting = len(peers) - len(online)
+    percentages = []
+    for peer in sorted(online):
+        completion = get(api_key, f"{completion_path}&{urlencode({'device': peer})}")
+        if completion["remoteState"] != "valid":
+            waiting += 1
+            continue
+        percentages.append(completion["completion"])
+        remaining += completion["needItems"] + completion["needDeletes"]
+    if percentages:
+        status["peer_completion"] = min(percentages)
+    if remaining:
+        status["peer_pending"] = remaining
     if summary.get("error") or summary.get("pullErrors"):
         state = "error"
     elif state == "idle":
@@ -47,21 +65,33 @@ def snapshot(api_key):
             state = "disconnected"
         elif pending:
             state = "pending"
-        else:
-            remaining = 0
-            waiting = len(peers) - len(online)
-            for peer in online:
-                completion = get(api_key, f"db/completion?folder={FOLDER}&device={peer}")
-                if completion["remoteState"] != "valid":
-                    waiting += 1
-                    continue
-                remaining += completion["needItems"] + completion["needDeletes"]
-            if remaining:
-                state = "peer-syncing"
-                status["peer_pending"] = remaining
-            elif waiting:
-                state = "peer-waiting"
-    return dict(status, state=state, files=summary["localFiles"], pending=pending)
+        elif remaining:
+            state = "peer-syncing"
+        elif waiting:
+            state = "peer-waiting"
+    return dict(status, state=state, pending=pending)
+
+
+def snapshot(api_key):
+    connections = get(api_key, "system/connections")["connections"]
+    connected = {peer for peer, connection in connections.items() if connection["connected"]}
+    folders = []
+    all_peers = set()
+    for folder in get(api_key, "config/folders"):
+        peers = connections.keys() & {device["deviceID"] for device in folder["devices"]}
+        all_peers.update(peers)
+        folders.append(folder_status(api_key, folder, peers, peers & connected))
+
+    states = {folder["state"] for folder in folders}
+    state = next((candidate for candidate in STATE_PRIORITY if candidate in states), None)
+    if state is None:
+        state = next((folder["state"] for folder in folders if folder["state"] != "idle"), None)
+    return {
+        "state": state or ("idle" if folders else "empty"),
+        "peers": len(all_peers),
+        "connected": len(all_peers & connected),
+        "folders": folders,
+    }
 
 
 def watch():

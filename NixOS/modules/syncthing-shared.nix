@@ -18,6 +18,8 @@ in
     configDir = "${home}/.local/state/syncthing";
     guiAddress = "127.0.0.1:8384";
     openDefaultPorts = true;
+    # Extra folders added in the dashboard should survive NixOS activation.
+    overrideFolders = false;
 
     settings = {
       devices = lib.mapAttrs (_: id: { inherit id; }) peers;

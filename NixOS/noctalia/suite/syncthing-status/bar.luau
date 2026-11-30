@@ -6,7 +6,8 @@ local presentation = {
   unavailable = { glyph = "cloud-off", text = "Syncthing dashboard unavailable" },
   unshared = { glyph = "cloud", text = "Waiting for device pairing" },
   disconnected = { glyph = "cloud-off", text = "Waiting for peers to connect" },
-  idle = { glyph = "circle-check", text = "Shared Files is up to date" },
+  idle = { glyph = "circle-check", text = "Folders are up to date" },
+  empty = { glyph = "cloud", text = "No folders configured" },
   paused = { glyph = "player-pause", text = "Folder paused" },
   scanning = { glyph = "refresh", text = "Scanning files" },
   syncing = { glyph = "refresh", text = "Syncing files" },
@@ -16,6 +17,13 @@ local presentation = {
   error = { glyph = "alert-triangle", text = "Sync error" },
 }
 
+local function percentage(value)
+  if value >= 100 then
+    return "100%"
+  end
+  return string.format("%.1f%%", math.floor(value * 10) / 10)
+end
+
 local function render()
   local look = presentation[status.state] or { glyph = "cloud", text = status.state }
   barWidget.setGlyph(look.glyph)
@@ -23,16 +31,28 @@ local function render()
   if status.peers ~= nil then
     table.insert(rows, { "Peers online", string.format("%d / %d", status.connected, status.peers) })
   end
-  if status.files ~= nil then
-    table.insert(rows, { "~/Sync", string.format("%d local files", status.files) })
+  local folders = status.folders or {}
+  if #folders > 0 then
+    table.insert(rows, { "Progress", "Local / slowest peer" })
   end
-  if status.pending ~= nil and status.pending > 0 then
-    table.insert(rows, { "Pending", string.format("%d items", status.pending) })
+  for _, folder in ipairs(folders) do
+    local details = {}
+    if folder.local_completion ~= nil then
+      table.insert(details, percentage(folder.local_completion))
+    end
+    if folder.peer_completion ~= nil then
+      table.insert(details, percentage(folder.peer_completion))
+    end
+    local folderLook = presentation[folder.state]
+    local summary = #details > 0 and table.concat(details, " / ")
+      or (folderLook and folderLook.text or folder.state)
+    table.insert(rows, { folder.label, summary })
+    local pending = (folder.pending or 0) + (folder.peer_pending or 0)
+    if pending > 0 then
+      table.insert(rows, { "Pending", string.format("%d items", pending) })
+    end
   end
-  if status.peer_pending ~= nil then
-    table.insert(rows, { "Pending on peers", string.format("%d items", status.peer_pending) })
-  end
-  table.insert(rows, { "Click", "Open Syncthing dashboard" })
+  table.insert(rows, { "Click", "Open dashboard" })
   barWidget.setTooltip(rows)
 end
 
