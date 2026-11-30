@@ -27,7 +27,11 @@ end
 local function render()
   local look = presentation[status.state] or { glyph = "cloud", text = status.state }
   barWidget.setGlyph(look.glyph)
+  barWidget.setText(status.poweroff_armed and "✓" or "")
   local rows = { { "Syncthing", look.text } }
+  if status.poweroff_armed then
+    table.insert(rows, { "Power off", "Armed · after all syncs" })
+  end
   if status.peers ~= nil then
     table.insert(rows, { "Peers online", string.format("%d / %d", status.connected, status.peers) })
   end

@@ -11,3 +11,6 @@ description = "Shows the status of local Syncthing folders and opens the local S
 [[widget]]
 id = "bar"
 entry = "bar.luau"
+menu = [
+  { label = "Toggle power off after sync", action = "exec @poweroffToggle@" },
+]

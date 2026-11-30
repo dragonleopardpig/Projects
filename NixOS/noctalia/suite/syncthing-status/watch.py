@@ -2,11 +2,16 @@
 
 from http.client import HTTPConnection, HTTPException
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import time
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
+SERVICE_DIRECTORY = "noctalia-syncthing-poweroff"
+POWER_OFF_DELAY = 30
 CONFIG = Path.home() / ".local/state/syncthing/config.xml"
 EVENTS = (
     "StateChanged,FolderSummary,FolderCompletion,DownloadProgress,RemoteDownloadProgress,"
@@ -73,12 +78,13 @@ def folder_status(api_key, folder, peers, online):
 
 
 def snapshot(api_key):
+    local_id = get(api_key, "system/status")["myID"]
     connections = get(api_key, "system/connections")["connections"]
     connected = {peer for peer, connection in connections.items() if connection["connected"]}
     folders = []
     all_peers = set()
     for folder in get(api_key, "config/folders"):
-        peers = connections.keys() & {device["deviceID"] for device in folder["devices"]}
+        peers = {device["deviceID"] for device in folder["devices"]} - {local_id}
         all_peers.update(peers)
         folders.append(folder_status(api_key, folder, peers, peers & connected))
 
@@ -94,32 +100,88 @@ def snapshot(api_key):
     }
 
 
+def read_api_key():
+    api_key = ElementTree.parse(CONFIG).findtext("gui/apikey")
+    if not api_key:
+        raise ValueError("Syncthing API key unavailable")
+    return api_key
+
+
+STATUS_ERRORS = (OSError, HTTPException, ElementTree.ParseError, ValueError, KeyError)
+
+
+def poweroff_armed():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(runtime and (Path(runtime) / SERVICE_DIRECTORY).is_dir())
+
+
 def watch():
     previous = None
+
+    def emit(status):
+        nonlocal previous
+        status = dict(status, poweroff_armed=poweroff_armed())
+        if status != previous:
+            print(json.dumps(status), flush=True)
+            previous = status
+
     while True:
         try:
-            api_key = ElementTree.parse(CONFIG).findtext("gui/apikey")
-            if not api_key:
-                raise ValueError("Syncthing API key unavailable")
+            api_key = read_api_key()
             cursor = 0
             while True:
                 status = snapshot(api_key)
-                if status != previous:
-                    print(json.dumps(status), flush=True)
-                    previous = status
-                events = get(
-                    api_key,
-                    f"events?events={EVENTS}&since={cursor}&limit=1&timeout=30",
-                    timeout=35,
-                )
-                cursor = events[-1]["id"] if events else cursor
-        except (OSError, HTTPException, ElementTree.ParseError, ValueError, KeyError):
-            status = {"state": "unavailable"}
-            if status != previous:
-                print(json.dumps(status), flush=True)
-                previous = status
-            time.sleep(5)
+                emit(status)
+                refresh_at = time.monotonic() + 30
+                while time.monotonic() < refresh_at:
+                    events = get(
+                        api_key,
+                        f"events?events={EVENTS}&since={cursor}&limit=1&timeout=3",
+                        timeout=6,
+                    )
+                    if events:
+                        cursor = events[-1]["id"]
+                        break
+                    emit(status)
+        except STATUS_ERRORS:
+            emit({"state": "unavailable"})
+            time.sleep(3)
+
+
+def complete(status):
+    folders = status["folders"]
+    return bool(folders) and status["state"] == "idle" and all(
+        folder["local_completion"] == 100 and folder["peer_completion"] == 100
+        for folder in folders
+    )
+
+
+def poweroff_when_complete():
+    since = None
+    while True:
+        try:
+            ready = complete(snapshot(read_api_key()))
+        except STATUS_ERRORS:
+            ready = False
+
+        now = time.monotonic()
+        if not ready:
+            since = None
+        elif since is None:
+            since = now
+        elif now - since >= POWER_OFF_DELAY:
+            result = subprocess.run(
+                ["systemctl", "--check-inhibitors=yes", "--no-ask-password", "poweroff"]
+            )
+            if result.returncode == 0:
+                return
+            # An inhibitor can clear. Repeat the full completion interval before retrying.
+            since = None
+        time.sleep(5)
 
 
 if __name__ == "__main__":
-    watch()
+    if sys.argv[1:] == ["--poweroff"]:
+        poweroff_when_complete()
+    else:
+        watch()

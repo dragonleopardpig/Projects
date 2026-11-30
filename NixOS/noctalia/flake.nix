@@ -151,6 +151,14 @@
             force = true;
           };
         };
+        systemd.user.services.noctalia-syncthing-poweroff = {
+          Unit.Description = "Power off when Syncthing finishes all folders";
+          Service = {
+            ExecStart = "${lib.getExe suite.syncthingStatusCommand} --poweroff";
+            RuntimeDirectory = "noctalia-syncthing-poweroff";
+            RuntimeDirectoryMode = "0700";
+          };
+        };
         systemd.user.services.sg-holidays-update = {
           Unit = {
             Description = "Update Singapore public holidays from MOM for Noctalia calendar";

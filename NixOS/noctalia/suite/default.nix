@@ -159,14 +159,28 @@ let
   backupStatusPluginCheck = pluginInputs.backup-status.checks.${system}.plugin;
   syncthingStatusCommand = pkgs.writeShellApplication {
     name = "noctalia-syncthing-status";
-    runtimeInputs = [ pkgs.python3 ];
+    runtimeInputs = [ pkgs.python3 pkgs.systemd ];
     text = ''
-      exec python3 ${./syncthing-status/watch.py}
+      exec python3 ${./syncthing-status/watch.py} "$@"
+    '';
+  };
+  syncthingPoweroffToggle = pkgs.writeShellApplication {
+    name = "noctalia-syncthing-poweroff-toggle";
+    runtimeInputs = [ pkgs.systemd pkgs.util-linux ];
+    text = ''
+      exec 9>"$XDG_RUNTIME_DIR/noctalia-syncthing-poweroff.lock"
+      flock 9
+      if systemctl --user is-active --quiet noctalia-syncthing-poweroff.service; then
+        systemctl --user stop noctalia-syncthing-poweroff.service
+      else
+        systemctl --user start noctalia-syncthing-poweroff.service
+      fi
     '';
   };
   syncthingStatusPlugin = pkgs.runCommand "noctalia-syncthing-status-plugin" { } ''
     mkdir -p "$out"
-    cp ${./syncthing-status/plugin.toml} "$out/plugin.toml"
+    substitute ${./syncthing-status/plugin.toml} "$out/plugin.toml" \
+      --replace-fail @poweroffToggle@ ${lib.getExe syncthingPoweroffToggle}
     substitute ${./syncthing-status/bar.luau} "$out/bar.luau" \
       --replace-fail @statusCommand@ ${lib.getExe syncthingStatusCommand}
   '';
@@ -397,7 +411,7 @@ let
     EOF
   '';
 in {
-  inherit syncthingStatusPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
+  inherit syncthingStatusCommand syncthingStatusPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
