@@ -3,6 +3,7 @@
   stdenv,
   fetchurl,
   autoPatchelfHook,
+  desktop-file-utils,
   dpkg,
   makeWrapper,
   wrapGAppsHook3,
@@ -82,6 +83,7 @@ stdenv.mkDerivation rec {
 
   nativeBuildInputs = [
     autoPatchelfHook
+    desktop-file-utils
     dpkg
     makeWrapper
     wrapGAppsHook3
@@ -146,6 +148,8 @@ stdenv.mkDerivation rec {
     substituteInPlace "$out/share/applications/com.anthropic.Claude.desktop" \
       --replace-fail 'Keywords=AI;Chat;Assistant;Claude;Code;LLM;' \
                      'Keywords=AI;Chat;Assistant;Claude;Claude Code;Anthropic;Agent;Coding;LLM;'
+
+    update-desktop-database "$out/share/applications"
 
     cat > "$out/bin/claude-desktop" <<EOF
     #!${bash}/bin/bash

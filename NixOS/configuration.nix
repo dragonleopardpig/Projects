@@ -878,6 +878,9 @@ in
     xclip                      # X11 clipboard utility (for XWayland apps like Remmina)
     copyq                      # Powerful clipboard manager (Wayland + X11 sync)
     libnotify                  # Desktop notification sending (notify-send)
+    # Also expose Firefox in /run/current-system/sw/bin: apps like Claude
+    # Desktop narrow PATH to the system profile when calling xdg-open.
+    firefox                    # Default web browser (OAuth / external links)
     # ── Themes & Appearance ──
     orchis-theme               # GTK theme (Orchis)
     tela-icon-theme            # Tela icon theme

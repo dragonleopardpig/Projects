@@ -372,9 +372,15 @@ in
       "x-scheme-handler/unknown" = [ "firefox.desktop" ];
       "x-scheme-handler/chrome" = [ "firefox.desktop" ];
       "x-scheme-handler/ftp" = [ "firefox.desktop" ];
+      "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
+      "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
       "text/plain" = [ "lapce.desktop" ];
       "text/markdown" = [ "lapce.desktop" ];
       "text/x-log" = [ "lapce.desktop" ];
+    };
+    associations.added = {
+      "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
+      "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
     };
     associations.removed = {
       "text/html" = [ "iexplorer.desktop" ];
