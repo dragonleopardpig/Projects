@@ -4,6 +4,7 @@ let
   home = config.users.users.thinky.home;
   # Device IDs are public. Each host keeps its own private key in its local home.
   deviceIds = {
+    CRUCIAL-SSD = "FKJBMS3-J3WGSID-JFQM5EG-JVGAVKS-M3PUHCI-NPMYOA5-FRJX44Q-T5C4DAR";
     M90aPro = "EXL22Y2-7QOMRVZ-EZXVRDC-OLBK3G6-JVBJ5DF-SCC2G6C-BLFQABB-H74FDAP";
   };
   peers = builtins.removeAttrs deviceIds [ config.networking.hostName ];
