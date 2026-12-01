@@ -5,6 +5,19 @@ let
   toml = pkgs.formats.toml { };
   theme = import ./theme.nix { inherit pkgs; };
   umbriel = pkgs.umbriel.overrideAttrs (previous: {
+    # This revision adds Stacking and retains the IPC used by the shell and desktop tools.
+    version = "0-unstable-2026-10-29";
+    src = pkgs.fetchFromGitHub {
+      owner = "noctalia-dev";
+      repo = "umbriel";
+      rev = "b95c1ae51dfba29413d49d793a4eb11a3dab940b";
+      hash = "sha256-OBg6c0TRi1IhoYmT+uA2NNsIGypve09pFDs4T/pTLvI=";
+    };
+    buildInputs = previous.buildInputs ++ [ pkgs.libei pkgs.systemd ];
+    postInstall = builtins.replaceStrings
+      [ (lib.makeBinPath [ pkgs.xwayland-satellite ]) ]
+      [ (lib.makeBinPath [ pkgs.xwayland ]) ]
+      previous.postInstall;
     patches = (previous.patches or [ ]) ++ [ ./keyboard-only-wake.patch ./rotate-relative-pointer.patch ];
   });
   lockAndBlank = pkgs.writeShellApplication {

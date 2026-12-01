@@ -13,8 +13,8 @@ diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
 --- a/src/input/keyboard.cpp
 +++ b/src/input/keyboard.cpp
-@@ -250,6 +250,7 @@
-     auto* event = static_cast<wlr_keyboard_key_event*>(data);
+@@ -315,6 +315,7 @@
+     }
      m_server->rememberKeyboardInputSource(*this);
      if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 +      m_server->wakeDpmsOutputs();
