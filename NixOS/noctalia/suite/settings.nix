@@ -171,7 +171,7 @@ in
       panel_open_near_click = true;
     };
     "local/agent-status".bar_logo = "${barLogos.antigravity}";
-    "local/syncthing-status".bar_logo = "${barLogos.syncthing}";
+    "local/syncthing-status".bar_logo = "${barLogos.syncthing.default}";
   };
   bar.main = {
     position = "top";

@@ -4,6 +4,7 @@ let
   system = pkgs.stdenv.hostPlatform.system;
   toml = pkgs.formats.toml { };
   theme = import ./theme.nix { inherit pkgs; };
+  barLogos = pkgs.callPackage ./bar-logos.nix { };
   umbriel = pkgs.umbriel.overrideAttrs (previous: {
     # This revision adds Stacking and retains the IPC used by the shell and desktop tools.
     version = "0-unstable-2026-10-29";
@@ -196,7 +197,11 @@ let
     substitute ${./syncthing-status/plugin.toml} "$out/plugin.toml" \
       --replace-fail @poweroffToggle@ ${lib.getExe syncthingPoweroffToggle}
     substitute ${./syncthing-status/bar.luau} "$out/bar.luau" \
-      --replace-fail @statusCommand@ ${lib.getExe syncthingStatusCommand}
+      --replace-fail @statusCommand@ ${lib.getExe syncthingStatusCommand} \
+      --replace-fail @defaultLogo@ ${barLogos.syncthing.default} \
+      --replace-fail @notifyLogo@ ${barLogos.syncthing.notify} \
+      --replace-fail @pauseLogo@ ${barLogos.syncthing.pause} \
+      --replace-fail @syncLogo@ ${barLogos.syncthing.sync}
   '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
@@ -312,7 +317,7 @@ local state = "idle"'
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
-    barLogos = pkgs.callPackage ./bar-logos.nix { };
+    inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";

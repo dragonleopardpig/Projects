@@ -1,4 +1,10 @@
 { fetchurl }:
+let
+  syncthingLogo = name: hash: fetchurl {
+    url = "https://raw.githubusercontent.com/syncthing/syncthing/76540b6d21c800b81bfd464459ee464b986a3bf3/assets/${name}";
+    inherit hash;
+  };
+in
 {
   kitty = fetchurl {
     url = "https://raw.githubusercontent.com/kovidgoyal/kitty/fc466b3c2a44adb0075ff937b0e2ad98f8a012c6/logo/kitty.png";
@@ -9,9 +15,11 @@
     url = "https://raw.githubusercontent.com/rclone/rclone/54e64ca45d4249a600b78a8e45fd003e4e7893a2/graphics/logo/svg/logo_symbol_color.svg";
     hash = "sha256-v8jxslraOjHPPCXrgY1GwRx4cXwMoNPULADyWvabPrU=";
   };
-  syncthing = fetchurl {
-    url = "https://raw.githubusercontent.com/syncthing/syncthing/76540b6d21c800b81bfd464459ee464b986a3bf3/assets/logo-only.svg";
-    hash = "sha256-MqWbpeFu6jFcUz04NYEHmEBJ1UyBMBIs0KY0gP/6gN0=";
+  syncthing = {
+    default = syncthingLogo "logo-only.svg" "sha256-MqWbpeFu6jFcUz04NYEHmEBJ1UyBMBIs0KY0gP/6gN0=";
+    notify = syncthingLogo "statusicons/notify.svg" "sha256-EuALm6LzijAyZywyxmY2ALyNLQoPe8+Q/MBRPdWqAnc=";
+    pause = syncthingLogo "statusicons/pause.svg" "sha256-VRJoUwcFG7u8XjIA5HUzJ96t4X0dLccwutwE5RkbuEw=";
+    sync = syncthingLogo "statusicons/sync.svg" "sha256-NzFaiOC2I1L/8ddrZcbkiYMP46bUMfvEEx3Xxoj6lr8=";
   };
   restic = fetchurl {
     url = "https://raw.githubusercontent.com/restic/restic/9a2accfdde2fcfa9a831d560677868bf3761e7e4/doc/logo/logo.png";

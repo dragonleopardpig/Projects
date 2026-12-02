@@ -1,20 +1,26 @@
 --!nonstrict
 local status = { state = "starting" }
 
+local statusLogos = {
+  notify = "@notifyLogo@",
+  pause = "@pauseLogo@",
+  sync = "@syncLogo@",
+}
+
 local presentation = {
   starting = { glyph = "cloud", text = "Connecting to Syncthing" },
-  unavailable = { glyph = "cloud-off", text = "Syncthing dashboard unavailable" },
+  unavailable = { glyph = "cloud-off", logo = "notify", text = "Syncthing dashboard unavailable" },
   unshared = { glyph = "cloud", text = "Waiting for device pairing" },
-  disconnected = { glyph = "cloud-off", text = "Waiting for peers to connect" },
+  disconnected = { glyph = "cloud-off", logo = "notify", text = "Waiting for peers to connect" },
   idle = { glyph = "circle-check", text = "Folders are up to date" },
   empty = { glyph = "cloud", text = "No folders configured" },
-  paused = { glyph = "player-pause", text = "Folder paused" },
-  scanning = { glyph = "refresh", text = "Scanning files" },
-  syncing = { glyph = "refresh", text = "Syncing files" },
-  ["peer-syncing"] = { glyph = "refresh", text = "Peers are still syncing" },
-  ["peer-waiting"] = { glyph = "cloud-off", text = "Waiting for peers to sync" },
-  pending = { glyph = "refresh", text = "Waiting for changes" },
-  error = { glyph = "alert-triangle", text = "Sync error" },
+  paused = { glyph = "player-pause", logo = "pause", text = "Folder paused" },
+  scanning = { glyph = "refresh", logo = "sync", text = "Scanning files" },
+  syncing = { glyph = "refresh", logo = "sync", text = "Syncing files" },
+  ["peer-syncing"] = { glyph = "refresh", logo = "sync", text = "Peers are still syncing" },
+  ["peer-waiting"] = { glyph = "cloud-off", logo = "notify", text = "Waiting for peers to sync" },
+  pending = { glyph = "refresh", logo = "sync", text = "Waiting for changes" },
+  error = { glyph = "alert-triangle", logo = "notify", text = "Sync error" },
 }
 
 local function percentage(value)
@@ -27,19 +33,18 @@ end
 local function render()
   local look = presentation[status.state] or { glyph = "cloud", text = status.state }
   local logo = noctalia.getConfig("bar_logo")
-  local hasLogo = logo ~= nil and logo ~= "" and noctalia.fileExists(logo)
-  local children = {}
-  if hasLogo then
-    table.insert(children, ui.image({ path = logo, width = 18, height = 18, fit = "contain" }))
+  if logo == "@defaultLogo@" then
+    logo = statusLogos[look.logo] or logo
   end
-  if not hasLogo or (status.state ~= "idle" and look.glyph ~= "cloud") then
-    table.insert(children, ui.glyph({ name = look.glyph, size = hasLogo and 13 or 18 }))
+  local armedColor = status.poweroff_armed and "tertiary" or nil
+  if logo ~= nil and logo ~= "" and noctalia.fileExists(logo) then
+    barWidget.render(ui.image({
+      path = logo, width = 18, height = 18, fit = "contain",
+      border = armedColor, borderWidth = 1, radius = status.poweroff_armed and 3 or nil,
+    }))
+  else
+    barWidget.render(ui.glyph({ name = look.glyph, size = 18, color = armedColor }))
   end
-  if status.poweroff_armed then
-    table.insert(children, ui.label({ text = "✓" }))
-  end
-  local stack = barWidget.isVertical() and ui.column or ui.row
-  barWidget.render(stack({ gap = 3, align = "center" }, children))
   local rows = { { "Syncthing", look.text } }
   if status.poweroff_armed then
     table.insert(rows, { "Power off", "Armed · after all syncs" })
