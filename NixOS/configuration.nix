@@ -436,6 +436,9 @@ in
     LC_TIME = "en_SG.UTF-8";
   };
 
+  # VA-API video encoding on Intel GPUs, including hybrid graphics systems.
+  hardware.graphics.extraPackages = [ pkgs.intel-media-driver ];
+
   # Enable the X11 windowing system.
   services.xserver = {
     enable = true;

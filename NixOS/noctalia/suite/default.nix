@@ -209,6 +209,22 @@ let
     cp -r ${pluginInputs.rclone-control.lib.pluginDir} $out/rclone-status
     cp -r ${pluginInputs.rsync-status.lib.pluginDir} $out/rsync-status
   '';
+  # Keep the official Screen Recorder's widget and service, with a label for hover.
+  screenRecorderSource = pkgs.fetchFromGitHub {
+    owner = "noctalia-dev";
+    repo = "official-plugins";
+    rev = "78dda05830933d296a870413367f0c4fa42cfb9c";
+    hash = "sha256-g/TGt9o44TtqLc2hCuREOyFlJIY297vOqjMuBrTFKHI=";
+  };
+  screenRecorderPlugin = pkgs.runCommand "noctalia-screen-recorder-plugin" { } ''
+    mkdir -p "$out"
+    cp -r ${screenRecorderSource}/screen_recorder/. "$out/"
+    chmod u+w "$out/recorder.luau"
+    substituteInPlace "$out/recorder.luau" \
+      --replace-fail 'local state = "idle"' 'barWidget.setTooltip("Screen Recorder")
+
+local state = "idle"'
+  '';
   # Noctalia's own lint of every local plugin: a manifest it rejects leaves the plugin
   # silently missing from the bar (a menu panel once lacked max_height).  The
   # self-test first proves such a manifest fails.
@@ -220,7 +236,7 @@ let
       echo "self-test: a panel without max_height passed the lint"; exit 1
     fi
     grep -q 'requires max_height' bad.log
-    ${lib.getExe shell} plugins lint ${pluginsDir}/*/
+    ${lib.getExe shell} plugins lint ${pluginsDir}/*/ ${screenRecorderPlugin}/
     touch $out
   '';
   # Every bar icon has its own neon colour (no two alike, neighbours clearly apart) and the
@@ -424,7 +440,7 @@ let
     EOF
   '';
 in {
-  inherit syncthingStatusCommand syncthingStatusPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
+  inherit syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
