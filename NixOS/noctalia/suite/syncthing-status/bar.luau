@@ -26,8 +26,20 @@ end
 
 local function render()
   local look = presentation[status.state] or { glyph = "cloud", text = status.state }
-  barWidget.setGlyph(look.glyph)
-  barWidget.setText(status.poweroff_armed and "✓" or "")
+  local logo = noctalia.getConfig("bar_logo")
+  local hasLogo = logo ~= nil and logo ~= "" and noctalia.fileExists(logo)
+  local children = {}
+  if hasLogo then
+    table.insert(children, ui.image({ path = logo, width = 18, height = 18, fit = "contain" }))
+  end
+  if not hasLogo or (status.state ~= "idle" and look.glyph ~= "cloud") then
+    table.insert(children, ui.glyph({ name = look.glyph, size = hasLogo and 13 or 18 }))
+  end
+  if status.poweroff_armed then
+    table.insert(children, ui.label({ text = "✓" }))
+  end
+  local stack = barWidget.isVertical() and ui.column or ui.row
+  barWidget.render(stack({ gap = 3, align = "center" }, children))
   local rows = { { "Syncthing", look.text } }
   if status.poweroff_armed then
     table.insert(rows, { "Power off", "Armed · after all syncs" })

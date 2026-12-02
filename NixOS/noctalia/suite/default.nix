@@ -192,6 +192,7 @@ let
   };
   syncthingStatusPlugin = pkgs.runCommand "noctalia-syncthing-status-plugin" { } ''
     mkdir -p "$out"
+    cp -r ${./syncthing-status/translations} "$out/translations"
     substitute ${./syncthing-status/plugin.toml} "$out/plugin.toml" \
       --replace-fail @poweroffToggle@ ${lib.getExe syncthingPoweroffToggle}
     substitute ${./syncthing-status/bar.luau} "$out/bar.luau" \
@@ -311,6 +312,7 @@ local state = "idle"'
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
+    barLogos = pkgs.callPackage ./bar-logos.nix { };
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";

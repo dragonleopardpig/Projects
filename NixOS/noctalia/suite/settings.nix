@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" "xwayland" ];
@@ -147,25 +147,31 @@ in
       panel_open_near_click = true;
     };
     "community/kitty-control" = {
+      bar_logo = "${barLogos.kitty}";
       panel_placement = "attached";
       panel_position = "top_right";
       panel_open_near_click = true;
     };
     "local/rsync-status" = {
+      bar_logo = "${barLogos.rsync}";
       panel_placement = "attached";
       panel_position = "top_right";
       panel_open_near_click = true;
     };
     "local/rclone-status" = {
+      bar_logo = "${barLogos.rclone}";
       panel_placement = "attached";
       panel_position = "top_right";
       panel_open_near_click = true;
     };
     "local/backup-status" = {
+      bar_logo = "${barLogos.restic}";
       panel_placement = "attached";
       panel_position = "top_right";
       panel_open_near_click = true;
     };
+    "local/agent-status".bar_logo = "${barLogos.antigravity}";
+    "local/syncthing-status".bar_logo = "${barLogos.syncthing}";
   };
   bar.main = {
     position = "top";

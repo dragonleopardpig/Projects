@@ -401,11 +401,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795422655,
-        "narHash": "sha256-SaM8QtvNoA8y49k30TFN4I1YjHMwmO2YDmJ3lsqjiPc=",
+        "lastModified": 1796174894,
+        "narHash": "sha256-jmoDUHqg0xQI9n1iMR9hjk1ZKnqlg+PnrXqJBRaTFlI=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-agent-status",
-        "rev": "f206ae6bc7598c560767f5d12598ba4ed3aa294a",
+        "rev": "9e91ac45e4ee18bcef098344f918fd774fa129be",
         "type": "github"
       },
       "original": {
@@ -445,11 +445,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795406242,
-        "narHash": "sha256-aoVS/+KLmYMRweGm7LYRxr1LtP4mOb71wPPdJCrtWKM=",
+        "lastModified": 1796174894,
+        "narHash": "sha256-uLHYqQcgZL+9JuLO7c8Aas5ynYHQs7iy26GHJmMslEw=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-backup-status",
-        "rev": "026acf13665ca98c538e0aec5928f04bbf1a6b8c",
+        "rev": "d0f41759011cfaefd143c1efffb5460134295952",
         "type": "github"
       },
       "original": {
@@ -489,11 +489,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795406248,
-        "narHash": "sha256-JqN5VKJJNyYzcPr4J/QFJ74GxhriZnbwXYJF455taeU=",
+        "lastModified": 1796174514,
+        "narHash": "sha256-YtQpV6jXcYVx5TELupx2EKXuASTBnyQ+PirE7QI/9wY=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-kitty-control",
-        "rev": "e314d4a8bd479edcfa510136dab7357621addb73",
+        "rev": "e6b1184b3d15d7189845cfed0c754a3f68bbdd24",
         "type": "github"
       },
       "original": {
@@ -509,11 +509,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795406241,
-        "narHash": "sha256-IKjsN7fW7M1CF07SyW7aDB0PMr3pf36k5ieE59Kl7+U=",
+        "lastModified": 1796174894,
+        "narHash": "sha256-/T8ps+cbOiEeAYhZZuMd/jnpym9VKuvLjXiAAg8gyXc=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-rclone-control",
-        "rev": "241067aeb36a808cf423de2716ea030ba2b6f244",
+        "rev": "43e8245221e8f31073e0cdf113d4eef98da7acd8",
         "type": "github"
       },
       "original": {
@@ -531,11 +531,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795406241,
-        "narHash": "sha256-IKjsN7fW7M1CF07SyW7aDB0PMr3pf36k5ieE59Kl7+U=",
+        "lastModified": 1796174894,
+        "narHash": "sha256-/T8ps+cbOiEeAYhZZuMd/jnpym9VKuvLjXiAAg8gyXc=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-rclone-control",
-        "rev": "241067aeb36a808cf423de2716ea030ba2b6f244",
+        "rev": "43e8245221e8f31073e0cdf113d4eef98da7acd8",
         "type": "github"
       },
       "original": {
@@ -553,11 +553,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795406236,
-        "narHash": "sha256-6nKGD+PuL8XeVa3ivmXpBRWYvB2yGDJfrdZnjbotfCU=",
+        "lastModified": 1796174894,
+        "narHash": "sha256-KiPVmw94n0uOoL5i+ACrU0V1UNaeKBKTvIHoEpSRXAg=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-rsync-status",
-        "rev": "38891ab9f879eb90f9fbd651e6f8cf10a7c8875d",
+        "rev": "38bbb392cee31412ff9aed2e8b2242b516d5393e",
         "type": "github"
       },
       "original": {
