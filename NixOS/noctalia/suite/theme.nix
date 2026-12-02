@@ -88,6 +88,7 @@ in {
     coral = "#FF8A8A";
     turquoise = "#42E8CB";
     gold = "#FFC86B";
+    paleGold = "#FFE4A0";
   };
   fontConfig = pkgs.writeText "olo-neon-fonts.conf" ''
     <?xml version="1.0"?>

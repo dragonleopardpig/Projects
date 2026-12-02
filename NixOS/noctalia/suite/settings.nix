@@ -1,6 +1,6 @@
 { themeName, wallpaper, barAccents, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
 let
-  barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "taskbar" ];
+  barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "taskbar" ];
   barCenter = [ "active_window" "xwayland" ];
   barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
@@ -123,6 +123,7 @@ in
   plugins = {
     enabled = [
       "noctalia/umbriel-companion"      # official: layout/submap in the bar, layout + window panel
+      "noctalia/notes"
       "prponkshe/umbriel-displays"      # community: resolution/scale/arrangement -> umbriel/outputs.toml
       "tordex/xwayland"                 # community: is the focused window XWayland?
       "community/kitty-control"         # local/community: kitty terminal control panel
@@ -232,6 +233,7 @@ in
     # drawer once unpinned, where the plugin's script does not run.  What their right click
     # did, and more, is in plugin.toml's `menu` entries, listed in the Pin/Unpin menu.
     umbriel-companion = { type = "noctalia/umbriel-companion:bar"; color = barAccents.peach; actions.left = "panel-toggle noctalia/umbriel-companion:panel"; };
+    notes = { type = "noctalia/notes:notes"; color = barAccents.paleGold; actions.left = "panel-toggle noctalia/notes:panel"; };
     xwayland = { type = "tordex/xwayland:bar"; color = barAccents.lemon; };
     agent-status = { type = "local/agent-status:bar"; color = barAccents.candyPink; actions.left = "exec umbriel msg scratchpad-toggle:agent"; };
     # ALWAYS-ON MODE (modules/always-on-umbriel.nix): a local plugin (plugins/always-on), so
