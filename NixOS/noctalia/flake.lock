@@ -145,11 +145,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796174894,
-        "narHash": "sha256-/T8ps+cbOiEeAYhZZuMd/jnpym9VKuvLjXiAAg8gyXc=",
+        "lastModified": 1796177167,
+        "narHash": "sha256-4ZyavdNu5iCa5oXtjjMOUvXjqTySyspwe3tkcjyk+ec=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-rclone-control",
-        "rev": "43e8245221e8f31073e0cdf113d4eef98da7acd8",
+        "rev": "b4f20212f47c87e497dacb8914efe1902a152a87",
         "type": "github"
       },
       "original": {
