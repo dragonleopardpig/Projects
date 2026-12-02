@@ -113,6 +113,8 @@ in {
     "Mod+A" = spawn "noctalia msg config-reload";
     "Mod+Shift+A" = spawn "noctalia msg bar-toggle";
     "Mod+F7" = spawn "sioyek-keyboard-lights";
+    "Mod+Shift+D" = screenshot "annotate --no-freeze-screen";
+    "Mod+Alt+Z" = capture "wayscriber --active";
     "Print" = screenshot "screenshot-region";
     "Shift+Print" = screenshot "screenshot-fullscreen all";
     "Ctrl+Print" = screenshot "screenshot-fullscreen pick";

@@ -945,6 +945,7 @@ in
     slurp                      # Wayland region selector (for screenshots)
     grim                       # Wayland screenshot utility
     gpu-screen-recorder        # Recorder backend for Noctalia
+    wayscriber                 # Zoom and annotation overlay for recordings
     bitwarden-cli              # Provides bw for Noctalia's Bitwarden launcher
     wl-clipboard               # Wayland clipboard utilities (wl-copy, wl-paste)
     xclip                      # X11 clipboard utility (for XWayland apps like Remmina)
