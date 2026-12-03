@@ -4573,7 +4573,6 @@ Please diagnose what caused them and explain how to resolve them."
   };
   programs.jq.enable = true;
   programs.pandoc.enable = true;
-  programs.feh.enable = true;
   programs.nnn.enable = true;
   programs.htop.enable = true;
 

@@ -549,6 +549,7 @@ in
       "image/webp" = [ "nomacs-x11.desktop" ];
       "image/bmp" = [ "nomacs-x11.desktop" ];
       "image/svg+xml" = [ "nomacs-x11.desktop" ];
+      "image/tiff" = [ "imv.desktop" ];
       "text/html" = [ "firefox.desktop" ];
       "application/xhtml+xml" = [ "firefox.desktop" ];
       "text/xml" = [ "firefox.desktop" ];
