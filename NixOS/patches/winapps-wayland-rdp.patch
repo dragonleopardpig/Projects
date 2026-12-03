@@ -1,0 +1,21 @@
+diff --git a/bin/winapps b/bin/winapps
+--- a/bin/winapps
++++ b/bin/winapps
+@@ -846,4 +846,11 @@ function waCheckPortOpen() {
+ #       'RDP_IP' and 'FREERDP_COMMAND' accordingly.
+ function waSelectPodmanRoute() {
++    # The published loopback port lets the SDL client use the host Wayland
++    # socket and graphics drivers outside the rootless network namespace.
++    if [[ "$1" == "windows" && -n "${WAYLAND_DISPLAY:-}" && -n "${RDP_WAYLAND_COMMAND:-}" ]]; then
++        FREERDP_COMMAND="$RDP_WAYLAND_COMMAND $RDP_FLAGS"
++        waCheckPortOpen
++        return
++    fi
+     local CONTAINER_IP=""
+     CONTAINER_IP=$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER_NAME" 2>/dev/null)
+@@ -1184,4 +1191,4 @@ fi
+ if [ "$WAFLAVOR" = "podman" ]; then
+-    waSelectPodmanRoute
++    waSelectPodmanRoute "$1"
+ else
+     waCheckPortOpen

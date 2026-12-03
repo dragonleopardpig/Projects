@@ -8,6 +8,20 @@ let
   passwordCommand = pkgs.writeShellScript "winapps-askpass" ''
     exec ${pkgs.gnused}/bin/sed -n s/^PASSWORD=//p ${configDirectory}/credentials.env
   '';
+  waylandRdpClient = pkgs.writeShellScript "winapps-wayland-rdp" ''
+    set -euo pipefail
+    export SDL_VIDEODRIVER=wayland
+
+    # SDL displays its own credential prompt. Pass the existing WinApps
+    # password on stdin so login stays automatic without putting it in argv.
+    if [[ -n "''${FREERDP_ASKPASS:-}" ]]; then
+      password=$("$FREERDP_ASKPASS")
+      exec ${pkgs.freerdp}/bin/sdl-freerdp /args-from:stdin < <(
+        printf '%s\n' -sdl-connection-dialog "$@" "/p:$password"
+      )
+    fi
+    exec ${pkgs.freerdp}/bin/sdl-freerdp -sdl-connection-dialog "$@"
+  '';
   targetUuid = lib.removePrefix "/dev/disk/by-uuid/" (config.fileSystems."/mnt/winapps".device or "326619bb-8b95-4d83-825b-b21a6762f518");
   storageCheck = pkgs.writeShellScript "winapps-storage-check" ''
     set -eu
@@ -23,6 +37,7 @@ let
   '';
   runtimePackages = with pkgs; [ podman podman-compose coreutils gnugrep gnused gawk util-linux ];
   winapps = inputs.winapps.packages.${pkgs.stdenv.hostPlatform.system}.winapps.overrideAttrs (previous: {
+    patches = (previous.patches or [ ]) ++ [ ../patches/winapps-wayland-rdp.patch ];
     postInstall = (previous.postInstall or "") + ''
       wrapProgram "$out/bin/winapps" \
         --run ${storageCheck} \
@@ -218,6 +233,7 @@ in
       REMOVABLE_MEDIA="/run/media"
       RDP_FLAGS="/cert:tofu /sound /microphone +home-drive /kbd:unicode:off /clipboard:direction-to:all /sec:nla /timeout:30000 /size:100% -grab-mouse +fonts"
       FREERDP_COMMAND="${rdpClient}/bin/xfreerdp"
+      RDP_WAYLAND_COMMAND="${waylandRdpClient}"
       AUTOPAUSE="on"
       AUTOPAUSE_TIME="300"
       DEBUG="false"
