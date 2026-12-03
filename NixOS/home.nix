@@ -1319,13 +1319,18 @@ in
     executable = true;
     text = ''
       #!/bin/sh
+      # A copy of WenQuanYi Zen Hei for CJK text; ONLYOFFICE's font cache is reset only when the
+      # copy changes.  Found by name: the package moved it once (share/fonts -> share/fonts/
+      # truetype), and with the source gone the old test failed on every start, so each launch
+      # deleted the cache and rescanned every font.
       cjk_font_dir="$HOME/.local/share/fonts"
       cjk_font="$cjk_font_dir/wqy-zenhei-onlyoffice.ttc"
-      cjk_font_source="${pkgs.wqy_zenhei}/share/fonts/wqy-zenhei.ttc"
-      if [ ! -f "$cjk_font" ] || ! cmp -s "$cjk_font_source" "$cjk_font"; then
+      cjk_font_source=$(${pkgs.findutils}/bin/find ${pkgs.wqy_zenhei}/share/fonts -name wqy-zenhei.ttc -print -quit)
+      if [ -n "$cjk_font_source" ] && { [ ! -f "$cjk_font" ] || ! ${pkgs.diffutils}/bin/cmp -s "$cjk_font_source" "$cjk_font"; }; then
         mkdir -p "$cjk_font_dir"
-        cp -f "$cjk_font_source" "$cjk_font"
-        rm -rf "$HOME/.local/share/onlyoffice/desktopeditors/data/fonts"
+        if cp -f "$cjk_font_source" "$cjk_font"; then
+          rm -rf "$HOME/.local/share/onlyoffice/desktopeditors/data/fonts"
+        fi
       fi
       export QT_QPA_PLATFORM=xcb
       export XLIB_SKIP_ARGB_VISUALS=1
