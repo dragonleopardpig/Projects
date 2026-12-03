@@ -944,7 +944,7 @@ in
 
   home.file.".face.icon".source = ./assets/face.png;
 
-  # Sioyek selects the available display backend; sioyek-xcb explicitly uses X11.
+  # Sioyek selects the available display backend.
   # Both $mod+S and the desktop entry go through here, so it is the one place
   # that catches every launch.
   #
@@ -954,16 +954,6 @@ in
   # can silently lose a whole term. Worth leaving on permanently, because the
   # faults it catches are the intermittent kind. ui_trace rolls the file over at
   # 1 MiB and keeps one previous file, so it costs at most 2 MiB.
-  home.file.".local/bin/sioyek-xcb" = {
-    executable = true;
-    force = true;
-    text = ''
-      #!/bin/sh
-      export QT_QPA_PLATFORM=xcb
-      exec "${config.home.homeDirectory}/.local/bin/sioyek" "$@"
-    '';
-  };
-
   home.file.".local/bin/sioyek" = {
     executable = true;
     force = true;
@@ -1248,13 +1238,11 @@ in
 
   # Hide system .desktop entries that duplicate our wrappers in Walker.
   # Each override shadows the system entry by sharing the same desktop ID.
-  # FreeCAD: route through freecad-opaque wrapper so launcher-spawned
-  # invocations inherit the NVIDIA EGL/GLX env that a plain `FreeCAD`
-  # call lacks (otherwise Qt's wayland → xcb fallback can't init GL).
+  # Use the FreeCAD wrapper to keep the Qt style consistent in the desktop launcher.
   xdg.desktopEntries."org.freecad.FreeCAD" = {
     name = "FreeCAD";
     genericName = "CAD Application";
-    comment = "Feature based Parametric Modeler (XWayland, NVIDIA EGL)";
+    comment = "Feature-based parametric modeler";
     exec = "/home/thinky/.local/bin/freecad-opaque %F";
     icon = "org.freecad.FreeCAD";
     categories = [ "Graphics" "Science" "Education" "Engineering" ];
@@ -1307,22 +1295,11 @@ in
     executable = true;
     text = ''
       #!/bin/sh
-      # Force XWayland + opaque Qt style to avoid transparency under Wayland/Kvantum.
-      # The XCB platform + Fusion style + cleared platform theme gets opaque
-      # backgrounds; hardware GL is left alone so FreeCAD's 3D viewport
-      # (QOpenGLWidget / Coin3D) can create real GLX contexts on NVIDIA.
-      export QT_QPA_PLATFORM=xcb
-      export XDG_SESSION_TYPE=x11
-      export XDG_CURRENT_DESKTOP=X-Generic
+      if [ -n "''${WAYLAND_DISPLAY:-}" ]; then
+        export QT_QPA_PLATFORM=wayland
+      fi
       export QT_QPA_PLATFORMTHEME=
       export QT_STYLE_OVERRIDE=Fusion
-      export QT_X11_NO_MITSHM=1
-      export QT_AUTO_SCREEN_SCALE_FACTOR=0
-      export GDK_BACKEND=x11
-      export NO_AT_BRIDGE=1
-      # NVIDIA driver via GLVND (also keeps f3d thumbnailer off Mesa)
-      export __EGL_VENDOR_LIBRARY_FILENAMES=/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json
-      export __GLX_VENDOR_LIBRARY_NAME=nvidia
       exec ${pkgs.freecad}/bin/FreeCAD "$@"
     '';
   };

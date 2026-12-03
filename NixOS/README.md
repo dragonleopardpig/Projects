@@ -113,7 +113,6 @@ filling its workspace.
 **Helper scripts** (installed to `~/.local/bin`):
 - `sioyek`: Uses native Wayland when its display socket is available, otherwise X11;
   respects an explicit `QT_QPA_PLATFORM` override.
-- `sioyek-xcb`: Explicitly selects X11/XWayland for troubleshooting.
 - `screenshot`: grim + slurp + swappy pipeline
 - `brightness-ctl`: Unified brightness (intel_backlight or ddcci fallback)
 - `wallpaper-of-the-day`: Fetches Bing daily + NASA APOD images, using only still thumbnails for videos
