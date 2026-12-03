@@ -16,11 +16,10 @@ in {
   general = {
     mod_key = "Super";
     autostart = [ shellCommand "${displayCycleCommand} relayout" ];
-    # Match the previous Hyprland force_zero_scaling behavior: X11 clients
-    # render at physical pixels and scale text/UI through XSETTINGS, rather
-    # than stretching a low-resolution framebuffer at fractional output scales.
-    xwayland_native_resolution = true;
-    xwayland_xsettings = true;
+    # No Xwayland and no DISPLAY: programs open native Wayland windows.  The
+    # X11-only ones go through x11-run (modules/x11-on-demand.nix).  Read at
+    # startup only, so a switch takes effect at the next login.
+    xwayland = false;
   };
   events = {
     lid_close = "${displayCycleCommand} relayout";

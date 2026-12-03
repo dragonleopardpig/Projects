@@ -254,6 +254,7 @@ in
     ./modules/always-on.nix
     ./modules/hyprfm.nix
     ./modules/syncthing-shared.nix
+    ./modules/x11-on-demand.nix
   ];
 
   boot = {
@@ -1236,7 +1237,7 @@ in
     
     # ── Fun ──
     cowsay                     # Talking cow ASCII art
-  ] ++ (lib.optionals (pkgs ? gmsh) [ pkgs.gmsh ]);
+  ] ++ (lib.optionals (pkgs ? gmsh) [ pkgs.gmsh-wayland ]);  # native Wayland build (flake.nix)
 
   services.blueman.enable = true;
   hardware.bluetooth = {

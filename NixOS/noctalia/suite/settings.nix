@@ -1,7 +1,7 @@
 { themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
-  barCenter = [ "active_window" "xwayland" ];
+  barCenter = [ "active_window" ];
   barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
@@ -127,7 +127,6 @@ in
       "noctalia/screen_recorder"
       "noctalia/bitwarden"
       "prponkshe/umbriel-displays"      # community: resolution/scale/arrangement -> umbriel/outputs.toml
-      "tordex/xwayland"                 # community: is the focused window XWayland?
       "community/kitty-control"         # local/community: kitty terminal control panel
       "local/agent-status"              # local: Antigravity lifecycle status + scratchpad toggle
       "local/gpu-status"                # local: active renderer GPU + per-monitor scanout GPU
@@ -247,7 +246,6 @@ in
       color = barAccents.teal;
       actions.left = "plugin noctalia/screen_recorder:service all toggle";
     };
-    xwayland = { type = "tordex/xwayland:bar"; color = barAccents.lemon; };
     agent-status = { type = "local/agent-status:bar"; color = barAccents.candyPink; actions.left = "exec umbriel msg scratchpad-toggle:agent"; };
     # ALWAYS-ON MODE (modules/always-on-umbriel.nix): a local plugin (plugins/always-on), so
     # its cup / infinity and tooltip change in place; a left click switches it.

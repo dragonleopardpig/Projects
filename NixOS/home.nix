@@ -64,7 +64,7 @@ in
 
   xdg.desktopEntries.euresys-studio = {
     name = "eGrabber Studio";
-    exec = "euresys-fhs -c \"QT_QPA_PLATFORM=xcb /opt/euresys/egrabber/studio/studio\"";
+    exec = "${pkgs.x11-run}/bin/x11-run euresys-fhs -c \"QT_QPA_PLATFORM=xcb /opt/euresys/egrabber/studio/studio\"";
     icon = "euresys-studio";
     comment = "Euresys eGrabber Studio for CoaxLink/GrabLink frame grabbers";
     categories = [ "Utility" "Engineering" ];
@@ -164,11 +164,12 @@ in
   };
 
   # KrakenOS: its Qt shell names every window "kraken" (Kraken-Optical-Simulator bugs/1377) and its devenv's
-  # `kraken-ui` starts it on XWayland, as trident's entry above starts `trident-ui`.
+  # `kraken-ui` starts it on X11, because VTK's render window is X11 (bugs/0856): x11-run gives
+  # it the on-demand X server, as the desktop has no Xwayland.
   xdg.desktopEntries.kraken = {
     name = "KrakenOS";
     genericName = "Optical simulator";
-    exec = ''${pkgs.bash}/bin/bash -lc "cd /home/thinky/Projects/Kraken-Optical-Simulator && exec direnv exec . kraken-ui"'';
+    exec = ''${pkgs.x11-run}/bin/x11-run ${pkgs.bash}/bin/bash -lc "cd /home/thinky/Projects/Kraken-Optical-Simulator && exec direnv exec . kraken-ui"'';
     icon = "applications-science";
     comment = "KrakenOS optical simulator (Qt interface)";
     categories = [ "Science" "Physics" "Engineering" ];
@@ -176,11 +177,13 @@ in
     settings.StartupWMClass = "kraken";
   };
 
-  xdg.desktopEntries.gmsh-xcb = {
+  # Native Wayland: gmsh is built on FLTK 1.4 (flake.nix, localOverlay).  The package's own
+  # gmsh.desktop takes no file and claims no types; this one, with its ID, replaces it.
+  xdg.desktopEntries.gmsh = {
     name = "Gmsh";
-    exec = "/home/thinky/.local/bin/gmsh-xcb %f";
+    exec = "gmsh %f";
     icon = "gmsh";
-    comment = "Gmsh mesh/CAD viewer (XWayland software GL)";
+    comment = "Gmsh mesh/CAD viewer";
     mimeType = [ "model/step" "model/iges" "application/step" ];
     categories = [ "Graphics" "Engineering" "Science" ];
     terminal = false;
@@ -1227,7 +1230,6 @@ in
     settings.StartupWMClass = "FreeCAD";
     terminal = false;
   };
-  xdg.desktopEntries.gmsh                     = { name = "Gmsh";     exec = "true"; noDisplay = true; };
   # An old Chrome web-app shortcut is independent of the WinApps app chooser.
   # Mask this exact desktop ID on every host, including unmanaged old copies.
   xdg.dataFile."applications/asana.desktop" = {
@@ -1243,6 +1245,19 @@ in
   };
   xdg.desktopEntries.iexplorer                = { name = "Internet Explorer"; exec = "true"; noDisplay = true; };
   xdg.desktopEntries.fcitx5-configtool        = { name = "Fcitx 5 Configuration"; exec = "true"; noDisplay = true; };
+  # GParted's wrapper lets root onto the X display (xhost) before pkexec: an X11 program
+  # here, so on the on-demand X server.  Same desktop ID as the package's entry.
+  xdg.desktopEntries.gparted = {
+    name = "GParted";
+    genericName = "Partition Editor";
+    comment = "Create, reorganize, and delete partitions";
+    exec = "${pkgs.x11-run}/bin/x11-run ${pkgs.gparted}/bin/gparted %f";
+    icon = "gparted";
+    categories = [ "GNOME" "System" "Filesystem" ];
+    settings.Keywords = "Partition;";
+    startupNotify = true;
+    terminal = false;
+  };
   # X11-only (it draws through XKB on an X display); xkbcli interactive-wayland shows keys instead.
   xdg.desktopEntries.kbd-layout-viewer5       = { name = "Keyboard Layout Viewer"; exec = "true"; noDisplay = true; };
 
@@ -1284,21 +1299,6 @@ in
     terminal = false;
   };
 
-  # Gmsh wrapper: force XWayland + software GL
-  home.file.".local/bin/gmsh-xcb" = {
-    executable = true;
-    text = ''
-      #!/bin/sh
-      export QT_QPA_PLATFORM=xcb
-      export XDG_SESSION_TYPE=x11
-      export QT_XCB_GL_INTEGRATION=none
-      export LIBGL_DRI3_DISABLE=1
-      export LIBGL_ALWAYS_SOFTWARE=1
-      export MESA_LOADER_DRIVER_OVERRIDE=llvmpipe
-      exec gmsh "$@"
-    '';
-  };
-
   # FreeCAD wrapper: force opaque Qt style (avoid transparent background)
   home.file.".local/bin/freecad-opaque" = {
     executable = true;
@@ -1313,7 +1313,8 @@ in
     '';
   };
 
-  # ONLYOFFICE wrapper: avoid Kvantum/XWayland GL issues under Hyprland
+  # ONLYOFFICE wrapper: X11-only (its bundled Qt 5 has no Wayland plugin), so it runs on the
+  # on-demand X server (x11-run); the Qt settings avoid Kvantum and X11 GL issues.
   home.file.".local/bin/onlyoffice-desktopeditors" = {
     executable = true;
     text = ''
@@ -1332,7 +1333,7 @@ in
       unset QT_QPA_PLATFORMTHEME
       export QT_STYLE_OVERRIDE=Fusion
       export QT_X11_NO_MITSHM=1
-      exec ${pkgs.onlyoffice-desktopeditors}/bin/onlyoffice-desktopeditors "$@"
+      exec ${pkgs.x11-run}/bin/x11-run ${pkgs.onlyoffice-desktopeditors}/bin/onlyoffice-desktopeditors "$@"
     '';
   };
 

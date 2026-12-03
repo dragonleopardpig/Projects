@@ -51,7 +51,7 @@ NixOS/
 
 **Boot**: Latest kernel, GRUB with grub2-themes (stylish), Plymouth splash screen (rainbow Nix snowflake)
 
-**Desktop**: Hyprland compositor with UWSM session manager, SDDM login screen (`sddm-astronaut-theme`, random variant per boot via `sddm-random-theme.service` — pulls one of the 10 bundled `Themes/*.conf` and rewrites `metadata.desktop` in `/var/lib/sddm/themes/` before SDDM starts), Xwayland enabled
+**Desktop**: Hyprland compositor with UWSM session manager, SDDM login screen (`sddm-astronaut-theme`, random variant per boot via `sddm-random-theme.service` — pulls one of the 10 bundled `Themes/*.conf` and rewrites `metadata.desktop` in `/var/lib/sddm/themes/` before SDDM starts). The Umbriel session runs without Xwayland: X11-only apps start through `x11-run`, which runs an X server only while one of them is open (`modules/x11-on-demand.nix`)
 
 **Audio**: PipeWire (ALSA + PulseAudio compatible)
 
@@ -117,7 +117,7 @@ filling its workspace.
 - `brightness-ctl`: Unified brightness (intel_backlight or ddcci fallback)
 - `wallpaper-of-the-day`: Fetches Bing daily + NASA APOD images, using only still thumbnails for videos
 
-**Desktop entries**: eGrabber Studio (Qt6 XWayland wrapper), Sioyek PDF viewer
+**Desktop entries**: eGrabber Studio (X11, through `x11-run`), Sioyek PDF viewer, DVI Viewer (`dvi-view`: dvipdfmx, then Sioyek)
 
 ## Usage
 

@@ -36,14 +36,31 @@ let
     fi
   '';
   runtimePackages = with pkgs; [ podman podman-compose coreutils gnugrep gnused gawk util-linux ];
+  # WinApps' single-app windows, and the RemoteApp checks winapps-setup makes, are xfreerdp:
+  # X11.  The desktop has no Xwayland, so those runs go on the on-demand X server (x11-run,
+  # modules/x11-on-demand.nix).  The full Windows desktop (`winapps windows`) is sdl-freerdp
+  # on Wayland and stays native, as do the commands that open no window.
+  x11Dispatch = pkgs.writeText "winapps-x11-dispatch.sh" ''
+    if [ -z "''${WINAPPS_X11_RUN:-}" ]; then
+      case "$(${pkgs.coreutils}/bin/basename -- "$0")/''${1:-}" in
+        winapps/ | winapps/help | winapps/killrdp | winapps/cleanrdp | winapps/windows) ;;
+        *)
+          export WINAPPS_X11_RUN=1
+          exec ${pkgs.x11-run}/bin/x11-run "$0" "$@"
+          ;;
+      esac
+    fi
+  '';
   winapps = inputs.winapps.packages.${pkgs.stdenv.hostPlatform.system}.winapps.overrideAttrs (previous: {
     patches = (previous.patches or [ ]) ++ [ ../patches/winapps-wayland-rdp.patch ];
     postInstall = (previous.postInstall or "") + ''
       wrapProgram "$out/bin/winapps" \
         --run ${storageCheck} \
+        --run ". ${x11Dispatch}" \
         --prefix PATH : ${pkgs.lib.makeBinPath runtimePackages}
       wrapProgram "$out/bin/winapps-setup" \
         --run ${storageCheck} \
+        --run ". ${x11Dispatch}" \
         --prefix PATH : ${pkgs.lib.makeBinPath runtimePackages}
     '';
   });

@@ -608,6 +608,15 @@
         # 2025-11-26, and FUSE 2 (`fuse` is FUSE 3 now).
         inherit (legacyPatched) ags astal;
         fuse2-legacy = legacyPatched.fuse;
+        # Gmsh on FLTK 1.4, whose Wayland backend gives it a native window: the desktop
+        # runs without Xwayland (modules/x11-on-demand.nix).  FLTK 1.4's Fl_Cairo.H
+        # includes <cairo.h> unprefixed, hence the include path.  A package of its own,
+        # not an override of `gmsh`: FreeCAD links gmsh, and would be rebuilt with it.
+        gmsh-wayland = (prev.gmsh.override { fltk = final.fltk_1_4; }).overrideAttrs (old: {
+          buildInputs = old.buildInputs ++ [ final.cairo final.pango.dev final.glib.dev ];
+          NIX_CFLAGS_COMPILE = "-I${final.cairo.dev}/include/cairo";
+        });
+        x11-run = final.callPackage ./packages/x11-run.nix { };
       };
 
       mkSystem = hostModule: nixpkgs.lib.nixosSystem {

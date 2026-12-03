@@ -58,8 +58,13 @@ let
       src = appimageContents;
       nativeBuildInputs = [ pkgs.makeWrapper ];
       extraInstallCommands = ''
+        # Native Wayland (the desktop has no Xwayland).  Its Electron 29 picks X11 unless
+        # told otherwise, and its GPU process crashed on Wayland here (the Intel driver's
+        # execbuf kept returning ENOMEM; Chromium quit after four tries), so it draws in
+        # software: a login form and a tray menu.
         wrapProgram $out/bin/scramble-desktop \
           --add-flags "--no-sandbox --password-store=gnome-libsecret" \
+          --add-flags "--ozone-platform-hint=auto --disable-gpu" \
           --set-default SCRAMBLE_CONTROL "${home}/.local/bin/scramble-control" \
           --set-default SCRAMBLE_LAUNCHER "${home}/.local/bin/scramble-launch"
         install -Dm444 ${appimageContents}/scramble-desktop.desktop \

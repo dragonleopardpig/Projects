@@ -37,7 +37,7 @@ UNCOLOURED = {"taskbar", "active_window"}
 WHITE_OK = {"session"}
 OWN_RIGHT_CLICK = {"tray", "taskbar"}
 # Plugin icons with nothing to do on a left click.
-NO_LEFT_CLICK = {"xwayland"}
+NO_LEFT_CLICK: set[str] = set()
 MENU = "widget-menu"
 
 
