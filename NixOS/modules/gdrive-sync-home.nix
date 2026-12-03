@@ -18,6 +18,7 @@ let
       pkgs.libnotify
       pkgs.librsvg
       pkgs.rclone
+      pkgs.kitty
       pkgs.xdg-utils
       pkgs.coreutils
       pkgs.procps

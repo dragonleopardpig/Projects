@@ -577,7 +577,7 @@ class AccountManager:
     def connect_account(cls, remote: str = "protondrive"):
         """Launches interactive terminal to authenticate with Proton Drive."""
         rclone = shutil.which("rclone") or "rclone"
-        terminal = shutil.which("kitty") or "xterm"
+        terminal = shutil.which("kitty") or "foot"
         protondrive_bin = shutil.which("protondrive") or str(Path.home() / ".local/bin/protondrive")
         if not Path(protondrive_bin).exists():
             protondrive_bin = str(Path.home() / "Projects/Protondrive-for-Linux/protondrive")

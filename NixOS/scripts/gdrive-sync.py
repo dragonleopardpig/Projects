@@ -645,7 +645,7 @@ class AccountManager:
     def connect_account(cls, remote: str = "gdrive"):
         """Launches interactive terminal to authenticate with Google Drive."""
         rclone = shutil.which("rclone") or "rclone"
-        terminal = shutil.which("kitty") or "xterm"
+        terminal = shutil.which("kitty") or "foot"
 
         script = f"""
 echo '======================================================='

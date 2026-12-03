@@ -145,16 +145,6 @@ in
     categories = [ "Office" "Viewer" ];
   };
 
-  xdg.desktopEntries.mayo-xcb = {
-    name = "Mayo";
-    exec = "/home/thinky/.local/bin/mayo-xcb %f";
-    icon = "mayo";
-    comment = "Mayo STEP/IGES viewer (XWayland software GL)";
-    mimeType = [ "model/step" "model/iges" "application/step" ];
-    categories = [ "Graphics" "Engineering" "Science" ];
-    terminal = false;
-  };
-
   # trident-optics: its window says it is "trident" (Qt's desktop file name), and the desktop
   # portal looks for trident.desktop to register it -- without one, every start warned "Could
   # not register app ID: App info not found for 'trident'". Launched in its devenv, as the
@@ -193,15 +183,6 @@ in
     comment = "Gmsh mesh/CAD viewer (XWayland software GL)";
     mimeType = [ "model/step" "model/iges" "application/step" ];
     categories = [ "Graphics" "Engineering" "Science" ];
-    terminal = false;
-  };
-
-  xdg.desktopEntries.remmina-xcb = {
-    name = "Remmina (X11)";
-    exec = "/home/thinky/.local/bin/remmina-xcb %U";
-    icon = "remmina";
-    comment = "Remmina Remote Desktop (forced X11 for clipboard sync)";
-    categories = [ "Network" "RemoteAccess" ];
     terminal = false;
   };
 
@@ -994,59 +975,6 @@ in
     '';
   };
 
-  # Mayo wrapper: force XWayland + software GL to avoid QRhiGles2 context failures
-  home.file.".local/bin/mayo-xcb" = {
-    executable = true;
-    text = ''
-      #!/bin/sh
-      export QT_QPA_PLATFORM=xcb
-      export XDG_SESSION_TYPE=x11
-      export QT_XCB_GL_INTEGRATION=none
-      export LIBGL_DRI3_DISABLE=1
-      export LIBGL_ALWAYS_SOFTWARE=1
-      export MESA_LOADER_DRIVER_OVERRIDE=llvmpipe
-      export QT_OPENGL=software
-      export QT_QUICK_BACKEND=software
-      exec mayo "$@"
-    '';
-  };
-
-  # Lark .deb runner: extract to ~/.local/opt and run inside FHS env
-  home.file.".local/bin/lark-deb" = {
-    executable = true;
-    text = ''
-      #!/bin/sh
-      set -eu
-
-      DEB_PATH="$HOME/Downloads/Lark-linux_x64-7.59.12.deb"
-      APP_DIR="$HOME/.local/opt/lark"
-
-      if [ ! -f "$DEB_PATH" ]; then
-        echo "Lark .deb not found at: $DEB_PATH"
-        exit 1
-      fi
-
-      mkdir -p "$APP_DIR"
-      ${pkgs.dpkg}/bin/dpkg -x "$DEB_PATH" "$APP_DIR"
-
-      if [ ! -x "$APP_DIR/opt/Lark/lark" ]; then
-        echo "Lark binary not found at: $APP_DIR/opt/Lark/lark"
-        exit 1
-      fi
-
-      exec fhs -c "$APP_DIR/opt/Lark/lark" -- "$@"
-    '';
-  };
-
-  xdg.desktopEntries.lark-deb = {
-    name = "Lark (deb)";
-    exec = "/home/thinky/.local/bin/lark-deb";
-    icon = "lark";
-    comment = "Lark .deb via FHS environment";
-    categories = [ "Network" "Chat" "Office" ];
-    terminal = false;
-  };
-
   # FileLuSync auto-updater tool
   home.file.".local/bin/filelu-update" = {
     source = ./scripts/filelu-update.sh;
@@ -1340,7 +1268,6 @@ in
     settings.StartupWMClass = "FreeCAD";
     terminal = false;
   };
-  xdg.desktopEntries.mayo                     = { name = "Mayo";     exec = "true"; noDisplay = true; };
   xdg.desktopEntries.gmsh                     = { name = "Gmsh";     exec = "true"; noDisplay = true; };
   # An old Chrome web-app shortcut is independent of the WinApps app chooser.
   # Mask this exact desktop ID on every host, including unmanaged old copies.
@@ -1397,28 +1324,6 @@ in
       export __EGL_VENDOR_LIBRARY_FILENAMES=/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json
       export __GLX_VENDOR_LIBRARY_NAME=nvidia
       exec ${pkgs.freecad}/bin/FreeCAD "$@"
-    '';
-  };
-
-  # Remmina wrapper: force X11/XWayland for reliable clipboard sync with remote
-  home.file.".local/bin/remmina-xcb" = {
-    executable = true;
-    text = ''
-      #!/bin/sh
-      # Force XWayland to ensure clipboard sync bridge works reliably
-      export GDK_BACKEND=x11
-      export QT_QPA_PLATFORM=xcb
-      export XDG_SESSION_TYPE=x11
-      # Compatibility flags for X11 clipboard sync
-      export QT_X11_NO_MITSHM=1
-      export GDK_SCALE=1
-      # Ensure clipboard bridge is active by nudging xclip
-      if command -v xclip >/dev/null 2>&1; then
-        # Sometimes RDP needs the image to be in both CLIPBOARD and PRIMARY
-        # We don't change current content here, just ensuring the environment is right
-        echo "Starting Remmina in XWayland mode for clipboard compatibility..."
-      fi
-      exec remmina "$@"
     '';
   };
 
@@ -4237,7 +4142,6 @@ in
     gnome-disk-utility
     xdg-desktop-portal-gtk
     nwg-drawer
-    zoom-us
   ];
 
   # basic configuration of git, please change to your own

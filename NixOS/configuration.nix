@@ -442,6 +442,7 @@ in
   # Enable the X11 windowing system.
   services.xserver = {
     enable = true;
+    excludePackages = [ pkgs.xterm ];
     xkb.layout = "us";
     xkb.variant = "";
   };
@@ -805,9 +806,7 @@ in
     
   };
 
-  # GTK 2 is flagged "broken" in nixpkgs since 2026-11 (to be removed before NixOS 27.05);
-  # xsane (and sane-frontends) still use it.  Warn instead of refusing until xsane moves on;
-  # simple-scan and naps2 below are GTK 3.
+  # The FHS environment still includes GTK 2 for legacy applications.
   nixpkgs.config.problems.handlers."gtk+".broken = "warn";
 
   # Allow only the specific unfree packages we intentionally use.
@@ -837,7 +836,6 @@ in
         "nvidia-x11"
         "proton-vpn"
         "scramble-desktop"
-        "zoom"
         # Unfree firmware pulled in by hardware.enableAllFirmware on the
         # PortableSSD host (broad device coverage for booting any machine).
         "broadcom-bt-firmware"
@@ -928,7 +926,6 @@ in
     power-profiles-daemon      # Power profile management (balanced, performance, saver)
     simple-scan                # Simple GNOME scan GUI (flatbed / quick scans)
     naps2                      # Multi-page ADF → searchable-PDF scanning with OCR
-    xsane
     sane-airscan
 
     # ── Disk & Partitioning ──
@@ -948,7 +945,7 @@ in
     wayscriber                 # Zoom and annotation overlay for recordings
     bitwarden-cli              # Provides bw for Noctalia's Bitwarden launcher
     wl-clipboard               # Wayland clipboard utilities (wl-copy, wl-paste)
-    xclip                      # X11 clipboard utility (for XWayland apps like Remmina)
+    xclip                      # X11 clipboard utility for XWayland apps
     copyq                      # Powerful clipboard manager (Wayland + X11 sync)
     libnotify                  # Desktop notification sending (notify-send)
     # Also expose Firefox in /run/current-system/sw/bin: apps like Claude
@@ -995,7 +992,6 @@ in
     librecad                   # 2D CAD application
     freecad                    # 3D parametric CAD modeler
     openscad
-    mayo
     (python3.withPackages (ps: with ps; [
       pythonocc-core           # OpenCASCADE Python bindings for scripted CAD cleanup
       trimesh                  # Mesh analysis / cleanup helpers
