@@ -543,12 +543,15 @@ in
       "image/vnd.djvu" = [ "sioyek.desktop" ];
       "image/vnd.djvu+multipage" = [ "sioyek.desktop" ];
       "image/x-djvu" = [ "sioyek.desktop" ];
-      "image/png" = [ "nomacs-x11.desktop" ];
-      "image/jpeg" = [ "nomacs-x11.desktop" ];
-      "image/gif" = [ "nomacs-x11.desktop" ];
-      "image/webp" = [ "nomacs-x11.desktop" ];
-      "image/bmp" = [ "nomacs-x11.desktop" ];
-      "image/svg+xml" = [ "nomacs-x11.desktop" ];
+      # nomacs's own entry: a native Wayland window.
+      "image/png" = [ "org.nomacs.ImageLounge.desktop" ];
+      "image/jpeg" = [ "org.nomacs.ImageLounge.desktop" ];
+      "image/gif" = [ "org.nomacs.ImageLounge.desktop" ];
+      "image/webp" = [ "org.nomacs.ImageLounge.desktop" ];
+      "image/bmp" = [ "org.nomacs.ImageLounge.desktop" ];
+      "image/svg+xml" = [ "org.nomacs.ImageLounge.desktop" ];
+      # dvi-view (home.nix): dvipdfmx, then Sioyek.
+      "application/x-dvi" = [ "dvi-view.desktop" ];
       "image/tiff" = [ "imv.desktop" ];
       "text/html" = [ "firefox.desktop" ];
       "application/xhtml+xml" = [ "firefox.desktop" ];
@@ -569,6 +572,8 @@ in
       "text/x-log" = [ "lapce.desktop" ];
     };
     addedAssociations = {
+      # nomacs's entry does not list SVG itself.
+      "image/svg+xml" = [ "org.nomacs.ImageLounge.desktop" ];
       "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
       "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
     };

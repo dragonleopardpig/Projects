@@ -235,35 +235,6 @@ in
   home.file.".local/share/icons/hicolor/256x256/apps/megasync.png".source = megasyncWalkerIcon;
   home.file.".local/share/icons/hicolor/256x256/apps/MEGAsync.png".source = megasyncWalkerIcon;
 
-  home.file.".local/bin/nomacs-x11" = {
-    executable = true;
-    text = ''
-      #!/usr/bin/env bash
-      set -eu
-
-      export QT_QPA_PLATFORM=xcb
-      exec ${pkgs.nomacs}/bin/nomacs "$@"
-    '';
-  };
-
-  xdg.desktopEntries.nomacs-x11 = {
-    name = "Nomacs";
-    exec = "/home/thinky/.local/bin/nomacs-x11 %U";
-    icon = "nomacs";
-    comment = "Image viewer/editor (XWayland)";
-    categories = [ "Graphics" "Viewer" ];
-    terminal = false;
-    mimeType = [
-      "image/png"
-      "image/jpeg"
-      "image/gif"
-      "image/webp"
-      "image/bmp"
-      "image/svg+xml"
-      "image/tiff"
-    ];
-  };
-
   home.file.".local/bin/filen-desktop" = {
     executable = true;
     text = ''
@@ -1271,9 +1242,47 @@ in
     '';
   };
   xdg.desktopEntries.iexplorer                = { name = "Internet Explorer"; exec = "true"; noDisplay = true; };
-  xdg.desktopEntries."org.nomacs.ImageLounge" = { name = "nomacs";   exec = "true"; noDisplay = true; };
   xdg.desktopEntries.fcitx5-configtool        = { name = "Fcitx 5 Configuration"; exec = "true"; noDisplay = true; };
+  # X11-only (it draws through XKB on an X display); xkbcli interactive-wayland shows keys instead.
+  xdg.desktopEntries.kbd-layout-viewer5       = { name = "Keyboard Layout Viewer"; exec = "true"; noDisplay = true; };
 
+  # DVI files: dvipdfmx turns them into a PDF that Sioyek (native Wayland) shows.  Xdvi
+  # is X11-only.  The PDF goes to the cache, not beside the .dvi, so a pdflatex PDF of the
+  # same name is never overwritten; run again after recompiling and Sioyek reloads it.
+  home.file.".local/bin/dvi-view" = {
+    executable = true;
+    text = ''
+      #!${pkgs.bash}/bin/bash
+      set -euo pipefail
+      if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+        echo "usage: dvi-view FILE.dvi" >&2
+        exit 2
+      fi
+      dvi=$(${pkgs.coreutils}/bin/realpath -- "$1")
+      cache="''${XDG_CACHE_HOME:-$HOME/.cache}/dvi-view"
+      mkdir -p "$cache"
+      key=$(printf '%s' "$dvi" | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -c1-12)
+      pdf="$cache/$(basename "$dvi" .dvi)-$key.pdf"
+      # From the DVI's own folder: its \special image paths are relative to it.
+      if ! log=$(cd "$(dirname "$dvi")" && ${pkgs.texliveFull}/bin/dvipdfmx -q -o "$pdf" "$(basename "$dvi")" 2>&1); then
+        ${pkgs.libnotify}/bin/notify-send -a "DVI viewer" -i dialog-error "dvipdfmx failed" "$(printf '%s\n' "$log" | tail -n 5)"
+        printf '%s\n' "$log" >&2
+        exit 1
+      fi
+      # The same wrapper sioyek.desktop runs (offline mode, snipping).
+      exec /home/thinky/.local/bin/sioyek "$pdf"
+    '';
+  };
+  xdg.desktopEntries.dvi-view = {
+    name = "DVI Viewer";
+    genericName = "DVI viewer (Sioyek)";
+    comment = "Show a DVI file in Sioyek, via dvipdfmx";
+    exec = "/home/thinky/.local/bin/dvi-view %f";
+    icon = "sioyek-icon-linux";
+    mimeType = [ "application/x-dvi" ];
+    categories = [ "Office" "Viewer" ];
+    terminal = false;
+  };
 
   # Gmsh wrapper: force XWayland + software GL
   home.file.".local/bin/gmsh-xcb" = {
