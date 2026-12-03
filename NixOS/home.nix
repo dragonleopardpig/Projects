@@ -1338,6 +1338,20 @@ in
       unset QT_QPA_PLATFORMTHEME
       export QT_STYLE_OVERRIDE=Fusion
       export QT_X11_NO_MITSHM=1
+      # On its own ONLYOFFICE guesses 2x from the 4K screen's pixel density, not the desktop's
+      # 1.25.  Ask the compositor for the focused screen's scale (each host has its own),
+      # rounded to ONLYOFFICE's 0.25 steps.  Not the X server's Xft.dpi: it says 192 (2x) until
+      # the first X window appears.  An explicit --force-scale wins; if umbriel cannot be
+      # asked, ONLYOFFICE keeps its own guess.
+      case " $* " in
+        *" --force-scale"*) ;;
+        *)
+          scale=$(${pkgs.coreutils}/bin/timeout 2 umbriel subscribe outputs 2>/dev/null | ${pkgs.coreutils}/bin/head -n 1 \
+            | ${pkgs.jq}/bin/jq -r '[.data[] | select(.enabled)] | (map(select(.focused)) + .)[0].scale
+                | select(type == "number") | (. * 4 | round / 4) | if . < 1 then 1 else . end' 2>/dev/null)
+          [ -n "$scale" ] && set -- --force-scale="$scale" "$@"
+          ;;
+      esac
       exec ${pkgs.x11-run}/bin/x11-run ${pkgs.onlyoffice-desktopeditors}/bin/onlyoffice-desktopeditors "$@"
     '';
   };
