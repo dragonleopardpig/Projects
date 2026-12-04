@@ -4225,6 +4225,18 @@ in
     };
   };
 
+  xdg.configFile."kitty/open-actions.conf".text = let
+    videoExtensions = "mp4, m4v, mkv, webm, mov, avi, mpeg, mpg, ogv, wmv, flv, m2ts, 3gp";
+  in ''
+    protocol http, https
+    ext ${videoExtensions}
+    action launch --type=background ${pkgs.mpv}/bin/mpv -- $URL
+
+    protocol file
+    ext ${videoExtensions}
+    action launch --type=background ${pkgs.mpv}/bin/mpv -- $FILE_PATH
+  '';
+
   programs.kitty = {
     enable = true;
     font = {
