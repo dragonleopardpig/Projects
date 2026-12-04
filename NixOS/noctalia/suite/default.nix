@@ -19,7 +19,11 @@ let
       [ (lib.makeBinPath [ pkgs.xwayland-satellite ]) ]
       [ (lib.makeBinPath [ pkgs.xwayland ]) ]
       previous.postInstall;
-    patches = (previous.patches or [ ]) ++ [ ./keyboard-only-wake.patch ./rotate-relative-pointer.patch ];
+    patches = (previous.patches or [ ]) ++ [
+      ./keyboard-only-wake.patch
+      ./rotate-relative-pointer.patch
+      ./protect-typing-focus.patch
+    ];
   });
   lockAndBlank = pkgs.writeShellApplication {
     name = "noctalia-lock-and-blank";
