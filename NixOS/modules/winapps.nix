@@ -155,6 +155,10 @@ in
   home-manager.users.thinky = { config, lib, ... }: {
     home.file.".local/bin/winapps-settings".source = "${resourceControl}/bin/winapps-settings";
     xdg.configFile."winapps/.env".source = config.lib.file.mkOutOfStoreSymlink "${configDirectory}/memory.env";
+    # SDL's default Right Shift shortcuts intercept uppercase letters (M minimizes, D disconnects).
+    xdg.configFile."freerdp/sdl-freerdp.json".text = builtins.toJSON {
+      SDL_KeyModMask = [ "KMOD_LCTRL" "KMOD_LALT" "KMOD_RSHIFT" ];
+    };
 
     home.file.".local/share/applications/winapps-settings.desktop".text = ''
       [Desktop Entry]
