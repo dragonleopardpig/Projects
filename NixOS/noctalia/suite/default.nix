@@ -246,6 +246,7 @@ let
     patch -d "$out" -p1 < ${./kitty-control-desktop-theme.patch}
     patch -d "$out" -p1 < ${./kitty-control-wayland-blur.patch}
     patch -d "$out" -p1 < ${./kitty-control-theme-modes.patch}
+    patch -d "$out" -p1 < ${./kitty-control-text-gamma.patch}
     substituteInPlace "$out/panel.luau" --replace-fail @kittyBlur@ ${lib.getExe kittyBlur}
   '';
   umbrielShadersSource = pkgs.fetchFromGitHub {

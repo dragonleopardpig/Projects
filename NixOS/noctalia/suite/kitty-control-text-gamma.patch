@@ -1,0 +1,68 @@
+--- a/panel.luau
++++ b/panel.luau
+@@ -234,6 +234,7 @@
+   -- Typography
+   font_size = 9.5,
+   font_family = "CaskaydiaCove Nerd Font Mono",
++  text_gamma = 1.7,
+   -- Cursor & Motion
+   cursor_shape = "block",
+   cursor_trail = 2,
+@@ -298,6 +299,11 @@
+             state.font_size = tonumber(v) or state.font_size
+           elseif k == "font_family" then
+             state.font_family = v
++          elseif k == "text_composition_strategy" then
++            local gamma = tonumber(string.match(v, "^([%d%.]+)"))
++            if gamma then
++              state.text_gamma = math.max(1.0, math.min(2.4, gamma))
++            end
+           elseif k == "window_padding_width" then
+             state.padding = tonumber(v) or state.padding
+           elseif k == "cursor_shape" then
+@@ -348,6 +354,7 @@
+     "# Typography",
+     string.format("font_size %.1f", state.font_size),
+     string.format("font_family %s", state.font_family),
++    string.format("text_composition_strategy %.1f 0", state.text_gamma),
+     "",
+     "# Cursor & Motion",
+     string.format("cursor_shape %s", state.cursor_shape),
+@@ -690,6 +697,29 @@
+         end
+       })
+     }),
++    -- Light Text Thickness (Gamma) Slider
++    ui.column({ gap = 4 }, {
++      fieldHeader("Light Text Thickness", string.format("%.1f", state.text_gamma)),
++      ui.slider({
++        key = "slider_text_gamma",
++        min = 1.0,
++        max = 2.4,
++        step = 0.1,
++        value = state.text_gamma,
++        onChange = function(v)
++          local num = tonumber(v)
++          if num then
++            state.text_gamma = math.floor(num * 10 + 0.5) / 10
++            render()
++          end
++        end,
++        onDragEnd = function()
++          applyConfig()
++          render()
++        end
++      }),
++      ui.label({ text = "Thickens dark text on light themes (1.0 = Linux, 1.7 = macOS)", fontSize = 10, color = "on_surface_variant" })
++    }),
+     -- Font Family Select
+     (function()
+       local fontOptions = { "CaskaydiaCove Nerd Font Mono", "JetBrains Mono", "FiraCode Nerd Font", "Inter" }
+@@ -965,6 +995,7 @@
+         state.padding = 16
+         state.font_size = 9.5
+         state.font_family = "CaskaydiaCove Nerd Font Mono"
++        state.text_gamma = 1.7
+         state.cursor_shape = "block"
+         state.cursor_trail = 2
+         state.fastfetch_enabled = true

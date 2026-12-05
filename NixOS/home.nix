@@ -4168,6 +4168,7 @@ in
       window_padding_width = 16;
       background_opacity = "0.94";
       background_blur = 10;
+      text_composition_strategy = "1.7 0";
       foreground = "#d9f6ff";
       background = "#07111b";
       selection_foreground = "#07111b";
