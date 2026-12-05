@@ -1011,8 +1011,9 @@ Keeps shell process & CWD alive while hidden."
                 (setq idx (1+ idx))
                 (let* ((loc (car pin))
                        (lbl (cdr pin))
-                       (keycap (if (<= idx 10) (propertize (format "[%d]" idx) 'face 'enhanced-dirvish-hint-key) "   "))
-                       (txt (if rail (format "  %s%s\n" pin-ico (if (<= idx 10) (number-to-string idx) ""))
+                       (keycap (format "[%d]" idx))
+                       (keycap (if (<= idx 10) (propertize keycap 'face 'enhanced-dirvish-hint-key) keycap))
+                       (txt (if rail (format "  %s%d\n" pin-ico idx)
                               (format "  %s %s %s\n" pin-ico keycap lbl))))
                   (insert (enhanced-dirvish-add-row-properties
                            txt (list 'enhanced-dirvish-sidebar-loc loc
