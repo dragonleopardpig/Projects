@@ -243,6 +243,7 @@ let
     chmod -R u+w "$out"
     patch -d "$out" -p1 < ${./kitty-control-desktop-theme.patch}
     patch -d "$out" -p1 < ${./kitty-control-wayland-blur.patch}
+    patch -d "$out" -p1 < ${./kitty-control-theme-modes.patch}
     substituteInPlace "$out/panel.luau" --replace-fail @kittyBlur@ ${lib.getExe kittyBlur}
   '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
@@ -492,6 +493,7 @@ local state = "idle"'
     EOF
   '';
 in {
+  inherit (theme) kittyPalettes;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;

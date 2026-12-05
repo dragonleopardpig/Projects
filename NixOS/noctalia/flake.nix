@@ -96,6 +96,8 @@
             };
           }) sgHolidayFiles;
         in {
+        xdg.configFile."kitty/themes/olo-neon-light.conf".source = suite.kittyPalettes.light;
+        xdg.configFile."kitty/themes/olo-neon-dark.conf".source = suite.kittyPalettes.dark;
         xdg.configFile."umbriel/config.toml" = {
           source = suite.userCompositorConfig;
           force = true;

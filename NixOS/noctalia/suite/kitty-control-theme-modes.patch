@@ -1,0 +1,93 @@
+--- a/panel.luau
++++ b/panel.luau
+@@ -9,7 +9,9 @@
+ 
+ -- Color theme definitions
+ local THEMES = {
+-  desktop = { name = "Follow Desktop", config = "" },
++  desktop = { name = "Auto", config = "" },
++  light = { name = "Light", config = "include themes/olo-neon-light.conf" },
++  dark = { name = "Dark", config = "include themes/olo-neon-dark.conf" },
+   ["olo-neon"] = {
+     name = "OLO-Neon",
+     accent = "#7df9ff",
+@@ -430,6 +432,29 @@
+   })
+   table.insert(items, headerRow)
+ 
++  local function themeButton(key)
++    return ui.button({
++      key = "btn_theme_" .. key,
++      text = THEMES[key].name,
++      variant = state.theme == key and "primary" or "secondary",
++      selected = state.theme == key,
++      flexGrow = 1,
++      onClick = function()
++        state.theme = key
++        applyConfig()
++        render()
++      end
++    })
++  end
++
++  table.insert(items, card("Theme Mode", "color-swatch", {
++    ui.row({ key = "theme_modes", gap = 8 }, {
++      themeButton("light"), themeButton("dark"), themeButton("desktop")
++    }),
++    ui.label({ text = "Auto follows the desktop appearance", fontSize = 10, color = "on_surface_variant" })
++  }, "card_theme_mode"))
++
++
+   -- 2. Fastfetch System Info Card
+   local fastfetchRows = {
+     -- Fastfetch on Startup toggle
+@@ -895,45 +920,11 @@
+   }
+   table.insert(items, card("Terminal Behavior", "settings", behaviorRows, "card_behavior"))
+ 
+-  -- 8. Color Themes Card
+   local themeGrid = {}
+-  local themeKeys = { "desktop", "olo-neon", "cyberpunk", "tokyonight", "catppuccin", "gruvbox", "nord" }
+-
++  local themeKeys = { "olo-neon", "cyberpunk", "tokyonight", "catppuccin", "gruvbox", "nord" }
+   for i = 1, #themeKeys, 2 do
+-    local k1 = themeKeys[i]
+-    local k2 = themeKeys[i + 1]
+-    local t1 = THEMES[k1]
+-    local t2 = THEMES[k2]
+-
+-    local rowChildren = {}
+-    if t1 then
+-      table.insert(rowChildren, ui.button({
+-        key = "btn_theme_" .. k1,
+-        text = t1.name,
+-        variant = (state.theme == k1) and "primary" or "secondary",
+-        selected = (state.theme == k1),
+-        flexGrow = 1,
+-        onClick = function()
+-          state.theme = k1
+-          applyConfig()
+-          render()
+-        end
+-      }))
+-    end
+-    if t2 then
+-      table.insert(rowChildren, ui.button({
+-        key = "btn_theme_" .. k2,
+-        text = t2.name,
+-        variant = (state.theme == k2) and "primary" or "secondary",
+-        selected = (state.theme == k2),
+-        flexGrow = 1,
+-        onClick = function()
+-          state.theme = k2
+-          applyConfig()
+-          render()
+-        end
+-      }))
+-    end
+-    table.insert(themeGrid, ui.row({ key = "theme_row_" .. i, gap = 8 }, rowChildren))
++    table.insert(themeGrid, ui.row({ key = "theme_row_" .. i, gap = 8 }, {
++      themeButton(themeKeys[i]), themeButton(themeKeys[i + 1])
++    }))
+   end
+   table.insert(items, card("Color Themes", "color-swatch", themeGrid, "card_themes"))

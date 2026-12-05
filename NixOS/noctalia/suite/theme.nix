@@ -97,6 +97,31 @@ in {
     </fontconfig>
   '';
   palette = pkgs.writeText "OLO-Neon.json" (builtins.toJSON { version = 2; inherit dark light; });
+  kittyPalettes = pkgs.lib.mapAttrs (mode: colors:
+    let
+      inherit (colors) terminal;
+      names = [ "black" "red" "green" "yellow" "blue" "magenta" "cyan" "white" ];
+      ansi = offset: palette: pkgs.lib.concatImapStrings (i: name:
+        "color${toString (offset + i - 1)} ${palette.${name}}\n"
+      ) names;
+    in pkgs.writeText "olo-neon-kitty-${mode}.conf" (
+      ansi 0 terminal.normal + ansi 8 terminal.bright + ''
+        background ${terminal.background}
+        foreground ${terminal.foreground}
+        cursor ${terminal.cursor}
+        cursor_text_color ${terminal.cursor_text}
+        selection_background ${terminal.selection_bg}
+        selection_foreground ${terminal.selection_fg}
+        active_border_color ${colors.primary}
+        inactive_border_color ${colors.surface_container}
+        url_color ${colors.primary}
+        active_tab_foreground ${colors.on_primary}
+        active_tab_background ${colors.primary}
+        inactive_tab_foreground ${colors.on_surface_variant}
+        inactive_tab_background ${colors.surface_container}
+        cursor_trail_color ${colors.on_surface_variant}
+      '')
+  ) { inherit light dark; };
   greeterPalette = builtins.removeAttrs dark [ "terminal" "surface_container" "outline_variant" ] // {
     surface_variant = dark.surface_container;
     outline = dark.outline_variant;
