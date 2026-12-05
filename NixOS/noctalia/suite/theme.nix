@@ -36,16 +36,19 @@ let
     outline_variant = "#90B4AA"; shadow = "#A1C6BD";
     hover = "#BDEBDF"; on_hover = "#123E35";
     terminal = dark.terminal // {
-      background = "#EDF9F5"; foreground = "#102B2B";
+      # Frosted pearl-white canvas harmonized with Noctalia's #EDF9F5 glass surface
+      # (same cool hue lane, half the green cast, higher luminance for clarity under
+      # translucency) with deep midnight-slate ink and vivid daylight-jewel ANSI hues.
+      background = "#F4FAF8"; foreground = "#13262E";
       cursor = "#007B65"; cursor_text = "#FFFFFF";
-      selection_bg = "#B6DFD2"; selection_fg = "#102B2B";
+      selection_bg = "#B6E7DB"; selection_fg = "#0E2428";
       normal = {
-        black = "#102B2B"; red = "#B7274B"; green = "#007B65"; yellow = "#806300";
-        blue = "#1A5F9E"; magenta = "#A60064"; cyan = "#006A80"; white = "#405F5B";
+        black = "#233844"; red = "#C81E32"; green = "#127A43"; yellow = "#965700";
+        blue = "#2450C8"; magenta = "#B21286"; cyan = "#007182"; white = "#445E6A";
       };
       bright = {
-        black = "#58736D"; red = "#B7274B"; green = "#006C59"; yellow = "#795300";
-        blue = "#004F92"; magenta = "#930059"; cyan = "#005D6E"; white = "#102B2B";
+        black = "#58707B"; red = "#D92B2B"; green = "#098345"; yellow = "#A85F00";
+        blue = "#2E5DF0"; magenta = "#9F1DB8"; cyan = "#007E8F"; white = "#0E1F28";
       };
     };
   };

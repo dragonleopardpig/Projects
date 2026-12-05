@@ -4480,20 +4480,19 @@ Please diagnose what caused them and explain how to resolve them."
       logo = {
         source = "nixos";
         padding.top = 1;
-        # Cyberpunk palette matching waybar (one distinct hue per logo
-        # stroke). The fastfetch nixos logo only consumes slots 1-6;
-        # 7-9 are kept as fallbacks for any other distro logo we might
-        # render.
+        # ANSI palette slots keep all 6 NixOS logo strokes vibrant and legible
+        # across both dark and light Kitty themes (fastfetch maps light_magenta
+        # to ANSI 95 / bright magenta, matching OLO-Neon's pink/magenta accents).
         color = {
-          "1" = "#ff69b4";   # pink
-          "2" = "#00ffff";   # cyan
-          "3" = "#ffd700";   # gold
-          "4" = "#ff4500";   # orange
-          "5" = "#32cd32";   # green
-          "6" = "#ff1493";   # deep magenta
-          "7" = "#00ffff";
-          "8" = "#ff69b4";
-          "9" = "#ffd700";
+          "1" = "light_magenta";
+          "2" = "cyan";
+          "3" = "yellow";
+          "4" = "red";
+          "5" = "green";
+          "6" = "magenta";
+          "7" = "cyan";
+          "8" = "light_magenta";
+          "9" = "yellow";
         };
       };
       display.separator = " 󰑃  ";
