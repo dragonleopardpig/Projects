@@ -1,6 +1,14 @@
 --- a/panel.luau
 +++ b/panel.luau
-@@ -584,23 +584,16 @@
+@@ -371,6 +371,7 @@
+ 
+   local content = table.concat(lines, "\n")
+   noctalia.writeFile(path, content)
++  noctalia.runAsync({ "@kittyBlur@" })
+ 
+   -- Write shell-env.sh for bash subshells and .bashrc integration
+   local shellLines = {
+@@ -584,23 +585,16 @@
          end
        })
      }),

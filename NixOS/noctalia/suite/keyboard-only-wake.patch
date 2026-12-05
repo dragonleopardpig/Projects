@@ -1,8 +1,19 @@
+diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -1596,6 +1596,7 @@
+   void Server::notifyIdleActivity() { wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr()); }
+ 
+   void Server::notifyInputActivity() {
+-    wakeDpmsOutputs();
++    // Pointer motion, buttons and gestures reset idle without waking monitors.
++    // Keyboard::handleKey owns waking outputs on a new key press.
+     notifyIdleActivity();
+   }
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
-index e74b69c..1ab33f1 100644
 --- a/src/input/keyboard.cpp
 +++ b/src/input/keyboard.cpp
-@@ -396,6 +396,7 @@ namespace umbriel {
+@@ -315,6 +315,7 @@
      }
      m_server->rememberKeyboardInputSource(*this);
      if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
@@ -11,10 +22,9 @@ index e74b69c..1ab33f1 100644
      } else {
        m_server->notifyIdleActivity();
 diff --git a/src/server/server.h b/src/server/server.h
-index ba0f0b6..aea0d0c 100644
 --- a/src/server/server.h
 +++ b/src/server/server.h
-@@ -515,8 +515,8 @@ namespace umbriel {
+@@ -434,7 +434,7 @@
      void raiseLockTree();
      void updateLockBlank();
      void updateBackdrop();
@@ -24,18 +34,3 @@ index ba0f0b6..aea0d0c 100644
 +    // mouse motion, buttons, scrolling, touch and gestures leave them powered off.
      void notifyIdleActivity();
      void notifyInputActivity();
-     // Input wake applies only when every configured output is powered off. A named DPMS action therefore remains in
-diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
-index 417ee32..5586345 100644
---- a/src/server/server_events.cpp
-+++ b/src/server/server_events.cpp
-@@ -2030,7 +2030,8 @@ namespace umbriel {
-   void Server::notifyIdleActivity() { wlr_idle_notifier_v1_notify_activity(m_idleNotifier, m_seat->wlr()); }
- 
-   void Server::notifyInputActivity() {
--    wakeDpmsOutputs();
-+    // Pointer motion, buttons and gestures reset idle without waking monitors.
-+    // Keyboard::handleKey owns waking outputs on a new key press.
-     notifyIdleActivity();
-   }
- 

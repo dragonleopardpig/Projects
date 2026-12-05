@@ -6,13 +6,13 @@ let
   theme = import ./theme.nix { inherit pkgs; };
   barLogos = pkgs.callPackage ./bar-logos.nix { };
   umbriel = pkgs.umbriel.overrideAttrs (previous: {
-    # This revision adds the Wayland background blur protocol used by Kitty.
-    version = "0-unstable-2026-12-03";
+    # This revision adds Stacking and retains the IPC used by the shell and desktop tools.
+    version = "0-unstable-2026-10-29";
     src = pkgs.fetchFromGitHub {
       owner = "noctalia-dev";
       repo = "umbriel";
-      rev = "3fc119cf31bc9bd5124b60ec42f9cbe720118f37";
-      hash = "sha256-txzBG2Vdj7No/l3+Yr0eIq3+5KoSy0YWCxhmdAOurrY=";
+      rev = "b95c1ae51dfba29413d49d793a4eb11a3dab940b";
+      hash = "sha256-OBg6c0TRi1IhoYmT+uA2NNsIGypve09pFDs4T/pTLvI=";
     };
     buildInputs = previous.buildInputs ++ [ pkgs.libei pkgs.systemd ];
     postInstall = builtins.replaceStrings
@@ -207,11 +207,43 @@ let
       --replace-fail @pauseLogo@ ${barLogos.syncthing.pause} \
       --replace-fail @syncLogo@ ${barLogos.syncthing.sync}
   '';
+  kittyBlur = pkgs.writeShellApplication {
+    name = "noctalia-kitty-blur";
+    runtimeInputs = [ umbriel pkgs.coreutils pkgs.diffutils pkgs.gawk ];
+    text = ''
+      config_dir="''${XDG_CONFIG_HOME:-$HOME/.config}"
+      blur=true
+      if [[ -r "$config_dir/kitty/overrides.conf" ]]; then
+        blur=$(awk '
+          BEGIN { enabled = "true" }
+          $1 == "background_blur" && $2 ~ /^[0-9]+$/ { enabled = ($2 > 0 ? "true" : "false") }
+          END { print enabled }
+        ' "$config_dir/kitty/overrides.conf")
+      fi
+
+      rule="$config_dir/umbriel/kitty-blur.toml"
+      mkdir -p "$(dirname "$rule")"
+      pending=$(mktemp "$rule.XXXXXX")
+      trap 'rm -f "$pending"' EXIT
+      cat > "$pending" <<EOF
+      [[window_rule]]
+      match.app_id = '^(kitty|kitty-dropterm|kitty-agent)$'
+      blur = $blur
+      EOF
+      if ! cmp -s "$pending" "$rule"; then
+        mv -f "$pending" "$rule"
+        if [[ -n "''${UMBRIEL_SOCKET:-}" ]]; then
+          umbriel msg config-reload
+        fi
+      fi
+    '';
+  };
   kittyControlPlugin = pkgs.runCommand "noctalia-kitty-control-themed" { nativeBuildInputs = [ pkgs.patch ]; } ''
     cp -r ${pluginInputs.kitty-control.lib.pluginDir} "$out"
     chmod -R u+w "$out"
     patch -d "$out" -p1 < ${./kitty-control-desktop-theme.patch}
     patch -d "$out" -p1 < ${./kitty-control-wayland-blur.patch}
+    substituteInPlace "$out/panel.luau" --replace-fail @kittyBlur@ ${lib.getExe kittyBlur}
   '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
@@ -365,13 +397,14 @@ local state = "idle"'
     killWindowCommand = lib.getExe killWindow;
     agentCommand = "${lib.getExe agentStatus} run";
     lockCommand = lib.getExe lockAndBlank;
+    kittyBlurCommand = lib.getExe kittyBlur;
     inherit (theme) dark neon;
   });
   # Keep the suite defaults declarative and display preferences user-writable.
   # Includes are merged before this small entrypoint, in the order shown.
   userCompositorConfig = toml.generate "umbriel-user.toml" {
     include.files = [ compositorConfig ];
-    include.optional.files = [ "~/.config/umbriel/outputs.toml" "~/.config/umbriel/overrides.toml" ];
+    include.optional.files = [ "~/.config/umbriel/kitty-blur.toml" "~/.config/umbriel/outputs.toml" "~/.config/umbriel/overrides.toml" ];
   };
   userCompositorService = pkgs.writeText "umbriel-user-config.conf" ''
     [Service]

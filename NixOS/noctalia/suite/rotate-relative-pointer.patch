@@ -1,10 +1,7 @@
 diff --git a/src/input/cursor.cpp b/src/input/cursor.cpp
-index d2350e3..4a4b91e 100644
 --- a/src/input/cursor.cpp
 +++ b/src/input/cursor.cpp
-@@ -1543,9 +1543,22 @@ namespace umbriel {
-       }
-     }
+@@ -1288,5 +1288,18 @@
  
 +    wlr_fbox motion{.x = event->delta_x, .y = event->delta_y, .width = 0, .height = 0};
 +    wlr_fbox rawMotion{.x = event->unaccel_dx, .y = event->unaccel_dy, .width = 0, .height = 0};
@@ -24,16 +21,10 @@ index d2350e3..4a4b91e 100644
 -        event->delta_x, event->delta_y, event->unaccel_dx, event->unaccel_dy
 +        motion.x, motion.y, rawMotion.x, rawMotion.y
      );
- 
-     if (m_activeConstraint != nullptr && !constraintSurfaceActive()) {
-@@ -1555,8 +1568,8 @@ namespace umbriel {
-       return;
-     }
+@@ -1300,4 +1313,4 @@
  
 -    double dx = event->delta_x;
 -    double dy = event->delta_y;
 +    double dx = motion.x;
 +    double dy = motion.y;
-     if (m_activeConstraint != nullptr
-         && m_activeConstraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED
-         && !confineDelta(&dx, &dy)) {
+     if (m_activeConstraint != nullptr && m_activeConstraint->type == WLR_POINTER_CONSTRAINT_V1_CONFINED) {

@@ -1,4 +1,4 @@
-{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand }:
+{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand, kittyBlurCommand }:
 let
   spawn = cmd: { action = "spawn:${cmd}"; repeat = false; };
   capture = cmd: (spawn cmd) // { allow_when_inhibited = true; };
@@ -15,7 +15,7 @@ in {
   ];
   general = {
     mod_key = "Super";
-    autostart = [ shellCommand "${displayCycleCommand} relayout" ];
+    autostart = [ kittyBlurCommand shellCommand "${displayCycleCommand} relayout" ];
     # No Xwayland and no DISPLAY: programs open native Wayland windows.  The
     # X11-only ones go through x11-run (modules/x11-on-demand.nix).  Read at
     # startup only, so a switch takes effect at the next login.
