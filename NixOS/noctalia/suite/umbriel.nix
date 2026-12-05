@@ -1,8 +1,14 @@
-{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand, kittyBlurCommand }:
+{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand, kittyBlurCommand, volumeStepCommand }:
 let
   spawn = cmd: { action = "spawn:${cmd}"; repeat = false; };
   capture = cmd: (spawn cmd) // { allow_when_inhibited = true; };
   screenshot = cmd: capture "noctalia msg ${cmd}";
+  volume = step: {
+    action = "spawn:${volumeStepCommand} ${step}";
+    allow_when_locked = true;
+    allow_when_inhibited = true;
+    repeat = true;
+  };
   control = cmd: {
     action = "spawn:noctalia msg ${cmd}";
     allow_when_locked = true;
@@ -124,8 +130,8 @@ in {
     "F6" = control "brightness-up";
     "XF86MonBrightnessDown" = control "brightness-down";
     "XF86MonBrightnessUp" = control "brightness-up";
-    "XF86AudioRaiseVolume" = control "volume-up";
-    "XF86AudioLowerVolume" = control "volume-down";
+    "XF86AudioRaiseVolume" = volume "5%+";
+    "XF86AudioLowerVolume" = volume "5%-";
     "XF86AudioMute" = control "volume-mute";
     "XF86AudioMicMute" = control "mic-mute";
     "XF86AudioPlay" = control "media toggle";

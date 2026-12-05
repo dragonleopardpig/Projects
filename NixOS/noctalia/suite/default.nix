@@ -416,6 +416,15 @@ local state = "idle"'
       exec noctalia
     '';
   };
+  volumeStep = pkgs.writeShellApplication {
+    name = "umbriel-volume-step";
+    runtimeInputs = [ pkgs.util-linux pkgs.wireplumber ];
+    text = ''
+      # Serialize relative changes so a burst of wheel ticks keeps every step.
+      exec flock "$XDG_RUNTIME_DIR/umbriel-volume.lock" \
+        wpctl set-volume --limit 1.0 @DEFAULT_AUDIO_SINK@ "$1"
+    '';
+  };
   compositorConfig = toml.generate "umbriel-suite.toml" (import ./umbriel.nix {
     inherit lib pkgs;
     shellCommand = lib.getExe shellRunner;
@@ -427,6 +436,7 @@ local state = "idle"'
     agentCommand = "${lib.getExe agentStatus} run";
     lockCommand = lib.getExe lockAndBlank;
     kittyBlurCommand = lib.getExe kittyBlur;
+    volumeStepCommand = lib.getExe volumeStep;
     inherit (theme) dark neon;
   });
   # Keep the suite defaults declarative and display preferences user-writable.
