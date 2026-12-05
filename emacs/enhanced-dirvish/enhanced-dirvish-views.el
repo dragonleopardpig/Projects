@@ -68,6 +68,9 @@
 (declare-function enhanced-dirvish-preview-edit-file "enhanced-dirvish-previews" (file))
 (declare-function enhanced-dirvish-preview--close-standalone "enhanced-dirvish-previews" ())
 (declare-function enhanced-dirvish-open-or-edit-at-point "enhanced-dirvish-previews" ())
+(declare-function enhanced-dirvish-watch--refresh-parent-buffer "enhanced-dirvish-watch" (buf))
+(declare-function enhanced-dirvish-watch--refresh-preview-for-buffer "enhanced-dirvish-watch"
+                  (buf &optional changed-files subdir-only-p))
 (defvar enhanced-dirvish-preview-standalone-window)
 (defvar enhanced-dirvish-sidebar-window)
 
@@ -647,6 +650,37 @@ into \"dir\" so `enhanced-dirvish-goto-file' could never land on them anyway."
     ("log"      file-text  . shadow))
   "Extension -> (ICON-KIND . FACE) lookup for verified Nerd Font file icons.")
 
+(defun enhanced-dirvish-directory-preview--match-file (limit)
+  "Find the next regular filename before LIMIT for preview font locking."
+  (catch 'match
+    (while (re-search-forward (concat dired-re-maybe-mark dired-re-inode-size "-") limit t)
+      (let ((end (min limit (line-end-position))))
+        (when-let* ((beg (save-excursion (dired-move-to-filename nil end)))
+                    ((< beg end)))
+          (goto-char end)
+          (set-match-data (list beg end))
+          (throw 'match t))))))
+
+(defun enhanced-dirvish-directory-preview--file-face ()
+  "Return the theme face for the regular filename matched in the preview."
+  (save-match-data
+    (if (save-excursion
+          (goto-char (match-beginning 0))
+          (beginning-of-line)
+          (looking-at-p dired-re-exe))
+        'success
+      (when-let* ((extension (file-name-extension (match-string-no-properties 0))))
+        (cddr (assoc (downcase extension) enhanced-dirvish-file--ext-icon-map))))))
+
+(defun enhanced-dirvish-directory-preview--setup-colors ()
+  "Color regular filenames in the right-hand directory preview.
+Dirvish's standard Dired faces continue to handle directories and links."
+  (when (string-prefix-p "*dirvish-dired@" (buffer-name))
+    (font-lock-add-keywords
+     nil '((enhanced-dirvish-directory-preview--match-file
+            (0 (enhanced-dirvish-directory-preview--file-face) keep)))
+     'append)))
+
 (defun enhanced-dirvish-file--glyph (path &optional dir-p)
   "Return crisp verified Nerd Font icon glyph for PATH honoring custom icons."
   (let* ((key (and path (directory-file-name (expand-file-name path))))
@@ -860,12 +894,23 @@ Each plist contains (:name :path :dir-p :size :mtime :ctime :ext :group)."
     (string-join (nreverse flags) " ")))
 
 (defun enhanced-dirvish-apply-sort-to-dired ()
-  "Apply sort & hidden settings directly to active Dired/Dirvish buffer."
+  "Apply sort and hidden settings to the active listing and its columns."
   (when (derived-mode-p 'dired-mode)
     (let ((sw (enhanced-dirvish-compute-dired-switches)))
       (setq-local dired-actual-switches sw)
       (setq dired-listing-switches sw)
-      (revert-buffer))))
+      (revert-buffer)
+      (when-let* ((dv (dirvish-curr))
+                  ((dv-curr-layout dv))
+                  ((eq (cdr (dv-index dv)) (current-buffer))))
+        (clrhash (dv-parent-hash dv))
+        (when (fboundp 'enhanced-dirvish-watch--refresh-parent-buffer)
+          (dolist (buf (dv-special-buffers dv))
+            (when (and (buffer-live-p buf) (get-buffer-window buf))
+              (enhanced-dirvish-watch--refresh-parent-buffer buf))))
+        (when (and (window-live-p (dv-preview-window dv))
+                   (fboundp 'enhanced-dirvish-watch--refresh-preview-for-buffer))
+          (enhanced-dirvish-watch--refresh-preview-for-buffer (current-buffer) nil t))))))
 
 ;;;; Per-Folder View Memory (LRU 128)
 

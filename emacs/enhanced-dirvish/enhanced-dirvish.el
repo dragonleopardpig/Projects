@@ -308,6 +308,7 @@ advice and Dirvish settings, and the keys of
   (add-hook 'enable-theme-functions #'enhanced-dirvish-sync-theme-faces)
   (add-hook 'dired-after-readin-hook #'enhanced-dirvish-dired-decorate-dirs)
   (add-hook 'dirvish-preview-setup-hook #'enhanced-dirvish-preview--setup-dirvish-fontlock-h)
+  (add-hook 'dirvish-directory-view-mode-hook #'enhanced-dirvish-directory-preview--setup-colors)
   (enhanced-dirvish-preview--ensure-common-auto-modes)
   (when (fboundp 'dirvish--preview-update)
     (advice-add 'dirvish--preview-update :around #'enhanced-dirvish-preview--guard-dirvish-update))

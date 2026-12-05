@@ -68,6 +68,72 @@
   (sort (mapcar (lambda (w) (window-parameter w 'enhanced-dirvish-window-role))
                 (enhanced-dirvish-windows--owned group)) #'string<))
 
+(ert-deftest enhanced-dirvish-test-sort-refreshes-visible-columns ()
+  "A header sort refreshes the listing and its cached parent in place."
+  (enhanced-dirvish-window-test--with-browser 'columns
+    (let* ((windows (enhanced-dirvish-windows--owned group))
+           (header (cl-find 'header windows :key
+                            (lambda (win) (window-parameter win 'enhanced-dirvish-window-role))))
+           (parent (cl-find 'parent windows :key
+                            (lambda (win) (window-parameter win 'enhanced-dirvish-window-role))))
+           (listing (current-buffer))
+           (sample (expand-file-name "sample.txt" directory))
+           (adjacent (make-temp-file (expand-file-name "zz-enhanced-dirvish-sort-" (file-name-directory directory)) t)))
+      (unwind-protect
+          (progn
+            (should (window-live-p header))
+            (should (window-live-p parent))
+            (setf (enhanced-dirvish-prefs-folders-first (enhanced-dirvish-prefs)) nil)
+            (enhanced-dirvish-sort-set 'name 'asc)
+            (should (equal (mapcar #'file-name-nondirectory (enhanced-dirvish-view--entry-order))
+                           '("literature" "sample.txt")))
+            (enhanced-dirvish-goto-file sample)
+            (enhanced-dirvish-view-toggle-mark)
+            (cl-letf (((symbol-function 'popup-menu)
+                       (lambda (&rest _)
+                         (call-interactively #'enhanced-dirvish-sort-descending))))
+              (enhanced-dirvish-sort-menu (list 'mouse-1 (list header 'header-line '(10 . 10) 0))))
+            (should (eq (selected-window) main))
+            (should (eq (current-buffer) listing))
+            (should (equal (mapcar #'file-name-nondirectory (enhanced-dirvish-view--entry-order))
+                           '("sample.txt" "literature")))
+            (should (equal (enhanced-dirvish-current-file) sample))
+            (should (equal (enhanced-dirvish-marked-files-only) (list sample)))
+            (with-current-buffer (window-buffer parent)
+              (goto-char (point-min))
+              (let ((adjacent-pos (search-forward (file-name-nondirectory adjacent) nil t)))
+                (should adjacent-pos)
+                (should (search-forward (file-name-nondirectory directory) nil t)))))
+        (delete-directory adjacent)))))
+
+(ert-deftest enhanced-dirvish-test-directory-preview-colors-filenames ()
+  "The right-hand directory listing uses theme faces for file types."
+  (enhanced-dirvish-window-test--with-browser 'columns
+    (let* ((dv (dirvish-curr))
+           (folder (expand-file-name "literature" directory))
+           (preview (dv-preview-window dv)))
+      (make-directory (expand-file-name "subfolder" folder))
+      (write-region "" nil (expand-file-name "archive.zip" folder) nil 'silent)
+      (write-region "" nil (expand-file-name "runner" folder) nil 'silent)
+      (set-file-modes (expand-file-name "runner" folder) #o755)
+      (let ((buffer (dirvish--special-buffer 'dired dv t)))
+        (set-window-buffer preview buffer)
+        (with-current-buffer buffer
+          (let ((inhibit-read-only t))
+            (erase-buffer)
+            (dired-insert-directory folder "-lh"))
+          (setq-local dired-subdir-alist (list (cons folder (point-min-marker))))))
+      (with-current-buffer (window-buffer preview)
+        (should (derived-mode-p 'dirvish-directory-view-mode))
+        (font-lock-ensure)
+        (dolist (entry '(("subfolder" . dired-directory)
+                         ("archive.zip" . warning)
+                         ("runner" . success)))
+          (goto-char (point-min))
+          (search-forward (car entry))
+          (should (memq (cdr entry)
+                        (ensure-list (get-text-property (1- (point)) 'face)))))))))
+
 (ert-deftest enhanced-dirvish-test-window-live-filename-filter ()
   (dolist (mode '(columns list compact icons))
     (enhanced-dirvish-window-test--with-browser mode
