@@ -1,5 +1,6 @@
 wallpaper_dir="$HOME/Pictures/Wallpapers"
 mkdir -p "$wallpaper_dir"
+shopt -s nullglob
 
 exec 9>"$wallpaper_dir/.wallhaven-daily.lock"
 flock 9
@@ -27,8 +28,9 @@ trap 'rm -f "$pending"' EXIT
 while IFS=$'\t' read -r id url; do
   [[ -n $id ]] || continue
   ext=${url##*.}
+  existing=("$wallpaper_dir"/wallhaven-????-??-??-"$id".{jpg,png})
   if [[ -s $wallpaper_dir/wallhaven-$id.jpg || -s $wallpaper_dir/wallhaven-$id.png ]] ||
-    compgen -G "$wallpaper_dir/wallhaven-????-??-??-$id.*" >/dev/null; then
+    (( ${#existing[@]} > 0 )); then
     continue
   fi
 
