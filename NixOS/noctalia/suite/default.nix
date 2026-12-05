@@ -262,7 +262,13 @@ let
     rev = "875b56073155f2c858d394210228cffca855f744";
     hash = "sha256-DVmwaWXecrkwGdfDLpTPko/fnYC/xvYrOz4XRkcFVF4=";
   };
-  screenToolkitPlugin = "${screenPluginsSource}/screen-toolkit";
+  screenToolkitPlugin = pkgs.runCommand "noctalia-screen-toolkit-plugin" { } ''
+    mkdir -p "$out"
+    cp -r ${screenPluginsSource}/screen-toolkit/. "$out/"
+    chmod u+w "$out/widget.luau"
+    substituteInPlace "$out/widget.luau" \
+      --replace-fail 'name = "crosshair", size = 14' 'name = "crosshair", size = 20'
+  '';
   screenshotMenuPlugin = pkgs.runCommand "noctalia-screenshot-menu-plugin" { } ''
     mkdir -p "$out"
     cp -r ${screenPluginsSource}/screenshot-menu/. "$out/"
