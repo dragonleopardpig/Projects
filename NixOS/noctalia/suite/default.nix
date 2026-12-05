@@ -6,13 +6,13 @@ let
   theme = import ./theme.nix { inherit pkgs; };
   barLogos = pkgs.callPackage ./bar-logos.nix { };
   umbriel = pkgs.umbriel.overrideAttrs (previous: {
-    # This revision adds Stacking and retains the IPC used by the shell and desktop tools.
-    version = "0-unstable-2026-10-29";
+    # This revision adds the Wayland background blur protocol used by Kitty.
+    version = "0-unstable-2026-12-03";
     src = pkgs.fetchFromGitHub {
       owner = "noctalia-dev";
       repo = "umbriel";
-      rev = "b95c1ae51dfba29413d49d793a4eb11a3dab940b";
-      hash = "sha256-OBg6c0TRi1IhoYmT+uA2NNsIGypve09pFDs4T/pTLvI=";
+      rev = "3fc119cf31bc9bd5124b60ec42f9cbe720118f37";
+      hash = "sha256-txzBG2Vdj7No/l3+Yr0eIq3+5KoSy0YWCxhmdAOurrY=";
     };
     buildInputs = previous.buildInputs ++ [ pkgs.libei pkgs.systemd ];
     postInstall = builtins.replaceStrings
@@ -211,6 +211,7 @@ let
     cp -r ${pluginInputs.kitty-control.lib.pluginDir} "$out"
     chmod -R u+w "$out"
     patch -d "$out" -p1 < ${./kitty-control-desktop-theme.patch}
+    patch -d "$out" -p1 < ${./kitty-control-wayland-blur.patch}
   '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out

@@ -1,8 +1,8 @@
 diff --git a/src/input/keyboard.cpp b/src/input/keyboard.cpp
-index 2755ae3..25bb2ea 100644
+index 1ab33f1..7fe083e 100644
 --- a/src/input/keyboard.cpp
 +++ b/src/input/keyboard.cpp
-@@ -496,6 +496,11 @@ namespace umbriel {
+@@ -562,6 +562,11 @@ namespace umbriel {
      }
  
      if (!handled) {
@@ -15,10 +15,10 @@ index 2755ae3..25bb2ea 100644
        if (grab != nullptr) {
          wlr_input_method_keyboard_grab_v2_set_keyboard(grab, m_keyboard);
 diff --git a/src/server/server.cpp b/src/server/server.cpp
-index 0913eb2..bc60e77 100644
+index 87f8cac..8fb8f15 100644
 --- a/src/server/server.cpp
 +++ b/src/server/server.cpp
-@@ -858,8 +858,8 @@ namespace umbriel {
+@@ -996,8 +996,8 @@ namespace umbriel {
      m_outputLayoutChange.notify = onOutputLayoutChange;
      wl_signal_add(&m_outputLayout->events.change, &m_outputLayoutChange);
      m_seat = std::make_unique<Seat>(*this);
@@ -29,20 +29,20 @@ index 0913eb2..bc60e77 100644
      m_layerKeyboardFocusChange.notify = onLayerKeyboardFocusChange;
      wl_signal_add(&m_seat->wlr()->keyboard_state.events.focus_change, &m_layerKeyboardFocusChange);
      m_inputMethodRelay = std::make_unique<InputMethodRelay>(*this);
-@@ -1001,7 +1001,7 @@ namespace umbriel {
+@@ -1152,7 +1152,7 @@ namespace umbriel {
      wl_list_remove(&m_outputLayoutChange.link);
      wl_list_remove(&m_rendererLost.link);
      wl_list_remove(&m_toplevelCaptureRequest.link);
 -    wl_list_remove(&m_padKeyboardFocusChange.link);
 +    wl_list_remove(&m_keyboardFocusChange.link);
      wl_list_remove(&m_layerKeyboardFocusChange.link);
-     m_configWatcher.reset();
-     m_ipc.reset();
+     // Scratchpad workspaces reference their output's group and their windows; park them while both still exist.
+     if (m_scratchpadManager != nullptr) {
 diff --git a/src/server/server.h b/src/server/server.h
-index 14864c8..5cca274 100644
+index aea0d0c..c61fbb2 100644
 --- a/src/server/server.h
 +++ b/src/server/server.h
-@@ -372,6 +372,10 @@ namespace umbriel {
+@@ -393,6 +393,10 @@ namespace umbriel {
      enum class KeyboardGrab : uint8_t { Respect, Bypass };
      void notifyKeyboardEnter(wlr_surface* surface, KeyboardGrab grab = KeyboardGrab::Respect);
      void notifyKeyboardClearFocus();
@@ -53,7 +53,7 @@ index 14864c8..5cca274 100644
      // Drop every keyboard's consumed-press bookkeeping, for transitions that
      // eat the matching releases.
      void forgetConsumedKeycodes();
-@@ -569,7 +573,7 @@ namespace umbriel {
+@@ -619,7 +623,7 @@ namespace umbriel {
      static void onTabletPadButton(wl_listener* listener, void* data);
      static void onTabletPadRing(wl_listener* listener, void* data);
      static void onTabletPadStrip(wl_listener* listener, void* data);
@@ -62,7 +62,7 @@ index 14864c8..5cca274 100644
      static void onSwitchDestroy(wl_listener* listener, void* data);
      static void onSwitchToggle(wl_listener* listener, void* data);
      static void onOutputManagerApply(wl_listener* listener, void* data);
-@@ -1002,7 +1006,8 @@ namespace umbriel {
+@@ -1071,7 +1075,8 @@ namespace umbriel {
      wl_listener m_outputLayoutChange{};
      wl_listener m_toplevelCaptureRequest{};
      wl_listener m_rendererLost{};
@@ -73,10 +73,10 @@ index 14864c8..5cca274 100644
      wl_listener m_layerKeyboardFocusChange{};
  
 diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
-index 5afa968..dbde00f 100644
+index 5586345..9b4bd17 100644
 --- a/src/server/server_events.cpp
 +++ b/src/server/server_events.cpp
-@@ -1571,6 +1571,7 @@ namespace umbriel {
+@@ -1634,6 +1634,7 @@ namespace umbriel {
      const char* tokenName = token != nullptr ? wlr_xdg_activation_token_v1_get_name(token) : nullptr;
      const auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
      const bool trusted = watch != nullptr && (watch->compositorIssued || watch->inputBacked);
@@ -84,7 +84,7 @@ index 5afa968..dbde00f 100644
      const auto age = watch != nullptr
          ? std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - watch->createdAt)
                .count()
-@@ -1610,7 +1611,7 @@ namespace umbriel {
+@@ -1673,7 +1674,7 @@ namespace umbriel {
        launchStartup = assigned || associated;
      }
      if (launchStartup && target != nullptr && !target->mapped()) {
@@ -93,7 +93,7 @@ index 5afa968..dbde00f 100644
        kLog.debug(
            "xdg-activation startup placement target_app_id='{}' mapped={} action=defer",
            target != nullptr && target->appId() != nullptr ? target->appId() : "", target != nullptr && target->mapped()
-@@ -1630,7 +1631,8 @@ namespace umbriel {
+@@ -1693,7 +1694,8 @@ namespace umbriel {
      for (const auto& entry : self->m_registry.all()) {
        if (entry->toplevel() == toplevel) {
          const std::optional<bool> rulePolicy = entry->resolvedRules().focusOnActivate;
@@ -103,7 +103,7 @@ index 5afa968..dbde00f 100644
          Output* preferredOutput = self->outputFromWlr(self->preferredOutput());
          Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
              ? preferredOutput->workspaceGroup()->active()
-@@ -1652,7 +1654,7 @@ namespace umbriel {
+@@ -1715,7 +1717,7 @@ namespace umbriel {
          if (alreadyFocused) {
            entry->setUrgent(false);
          } else if (!entry->mapped()) {
@@ -112,17 +112,17 @@ index 5afa968..dbde00f 100644
          } else if (focusOnActivate && !launchAway) {
            self->focusView(entry.get(), FocusReason::XdgActivation);
          } else {
-@@ -1786,6 +1788,9 @@ namespace umbriel {
-     const bool assigned = workspace != nullptr
-         && tokenName != nullptr
-         && view.assignLaunchOrigin(tokenName, std::move(launchWorkspace), timeoutMsec, watch->launchScratchpad);
+@@ -1856,6 +1858,9 @@ namespace umbriel {
+         && view.assignLaunchOrigin(
+             tokenName, std::move(launchWorkspace), timeoutMsec, watch->launchScratchpad, watch->launchFloating
+         );
 +    if (assigned) {
 +      view.m_openingFocusIntent = std::max(view.m_openingFocusIntent, watch->createdAt);
 +    }
      watch->launchWorkspace.reset();
      if (sourceGroup != nullptr && !m_stopping) {
        sourceGroup->reconcileDynamic();
-@@ -2683,9 +2688,10 @@ namespace umbriel {
+@@ -2743,9 +2748,10 @@ namespace umbriel {
      );
    }
  
@@ -135,7 +135,7 @@ index 5afa968..dbde00f 100644
      auto* event = static_cast<wlr_seat_keyboard_focus_change_event*>(data);
      for (const auto& pad : self->m_tabletPads) {
        if (pad->tablet == nullptr) {
-@@ -3564,6 +3570,22 @@ namespace umbriel {
+@@ -3626,6 +3632,22 @@ namespace umbriel {
      return true;
    }
  
@@ -159,10 +159,10 @@ index 5afa968..dbde00f 100644
      if (m_inputCapture != nullptr && (m_inputCapture->capabilities() & 1U) != 0) {
        return;
 diff --git a/src/view/view.cpp b/src/view/view.cpp
-index fdad98e..f80b930 100644
+index c073ee4..a8c529b 100644
 --- a/src/view/view.cpp
 +++ b/src/view/view.cpp
-@@ -1047,12 +1047,15 @@ namespace umbriel {
+@@ -1128,12 +1128,15 @@ namespace umbriel {
      return fs ? m_server->fullscreenTree() : m_server->xdgTree();
    }
  
@@ -180,7 +180,7 @@ index fdad98e..f80b930 100644
  
    void View::setXdgTag(std::string_view tag) {
 diff --git a/src/view/view.h b/src/view/view.h
-index f1bc37f..dd2700c 100644
+index 180c8a5..28fc649 100644
 --- a/src/view/view.h
 +++ b/src/view/view.h
 @@ -13,6 +13,7 @@
@@ -190,8 +190,8 @@ index f1bc37f..dd2700c 100644
 +#include <chrono>
  #include <climits>
  #include <cmath>
- #include <memory>
-@@ -247,7 +248,7 @@ namespace umbriel {
+ #include <expected>
+@@ -258,7 +259,7 @@ namespace umbriel {
      void setUrgent(bool urgent);
      // Activation can arrive after the XDG role exists but before its first buffer. Preserve its provenance until map,
      // when the window's final metadata is available for rule matching.
@@ -199,8 +199,8 @@ index f1bc37f..dd2700c 100644
 +    void deferActivation(bool trusted, std::chrono::steady_clock::time_point intent = {});
      // Focus ring only. Public alongside setForeignActivated because both are
      // activation chrome the focus manager drives from outside.
-     void setBorderFocused(bool focused);
-@@ -1060,6 +1061,7 @@ namespace umbriel {
+     // While the workspace defers focus chrome, a layout member records `focused` instead of drawing it.
+@@ -1149,6 +1150,7 @@ namespace umbriel {
      // nullopt means no pre-map request, false means untrusted, true means trusted. A trusted request wins if both
      // arrive before map. Window-rule policy is deliberately resolved only after the window maps.
      std::optional<bool> m_deferredActivationTrusted;
@@ -209,10 +209,10 @@ index f1bc37f..dd2700c 100644
      AnimatedValue m_posY;
      AnimatedValue m_fade;
 diff --git a/src/view/view_lifecycle.cpp b/src/view/view_lifecycle.cpp
-index 7308926..43a081b 100644
+index e12dfcc..8620584 100644
 --- a/src/view/view_lifecycle.cpp
 +++ b/src/view/view_lifecycle.cpp
-@@ -289,6 +289,8 @@ namespace umbriel {
+@@ -380,6 +380,8 @@ namespace umbriel {
      // A modal dialog attaches before it is placed anywhere: its parent's placement is its own, so none of the
      // placement rules below apply to it.
      reconcileAttachment();
@@ -221,7 +221,7 @@ index 7308926..43a081b 100644
      const bool placed = !attached();
      if (placed) {
        Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
-@@ -323,7 +325,7 @@ namespace umbriel {
+@@ -417,7 +419,7 @@ namespace umbriel {
                  .updateRestoreLocation = true,
              }
          );
@@ -230,12 +230,15 @@ index 7308926..43a081b 100644
            scratchpad->summon(*rule.defaultScratchpad, restoreOutput, this);
          }
        }
-@@ -432,9 +434,9 @@ namespace umbriel {
+@@ -519,12 +521,12 @@ namespace umbriel {
      const bool focusOnMap =
          activateOnMap || (!deferredActivation.value_or(false) && rule.defaultFocused.value_or(!protectsFullscreen));
      const bool hiddenScratchpad = assignedScratchpad && !m_onActiveWorkspace;
 -    if (!m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent) {
 +    if (!m_server->sessionLocked() && focusOnMap && !hiddenScratchpad && !launchPlacementSilent && !keepTypingFocus) {
+       if (m_tiled && m_workspace != nullptr) {
+         m_workspace->deferFocusChrome();
+       }
        m_server->focusView(this, activateOnMap ? FocusReason::XdgActivation : FocusReason::Startup);
 -    } else if (deferredActivation.has_value()) {
 +    } else if (deferredActivation.has_value() || (focusOnMap && keepTypingFocus)) {
@@ -243,10 +246,10 @@ index 7308926..43a081b 100644
      }
  
 diff --git a/src/view/view_role.cpp b/src/view/view_role.cpp
-index 4ba8988..af15a1f 100644
+index 363ff32..89b643b 100644
 --- a/src/view/view_role.cpp
 +++ b/src/view/view_role.cpp
-@@ -493,7 +493,8 @@ namespace umbriel {
+@@ -553,7 +553,8 @@ namespace umbriel {
        deferActivation(false);
        return;
      }

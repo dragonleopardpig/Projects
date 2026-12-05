@@ -1,0 +1,35 @@
+--- a/panel.luau
++++ b/panel.luau
+@@ -584,23 +584,16 @@
+         end
+       })
+     }),
+-    -- Background Blur Slider
+-    ui.column({ gap = 4 }, {
+-      fieldHeader("Background Blur", string.format("%d px", math.floor(state.blur + 0.5))),
+-      ui.slider({
+-        key = "slider_blur",
+-        min = 0,
+-        max = 30,
+-        step = 1,
+-        value = state.blur,
++    ui.row({ align = "center", justify = "space_between" }, {
++      ui.column({ gap = 2 }, {
++        ui.label({ text = "Background Blur", fontSize = 12, fontWeight = "medium" }),
++        ui.label({ text = "Umbriel sets the strength for transparent windows", fontSize = 10, color = "on_surface_variant" })
++      }),
++      ui.toggle({
++        key = "toggle_blur",
++        checked = state.blur > 0,
+         onChange = function(v)
+-          local num = tonumber(v)
+-          if num then
+-            state.blur = num
+-            render()
+-          end
+-        end,
+-        onDragEnd = function()
++          state.blur = (v == true or v == "true" or v == 1 or v == "1") and 10 or 0
+           applyConfig()
+           render()
+         end
