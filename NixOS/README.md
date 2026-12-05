@@ -108,14 +108,14 @@ filling its workspace.
 - hypridle: Auto-lock at 15min, DPMS off at 20min
 - hyprlock: Lock screen
 - udiskie: Auto-mount removable drives
-- Wallpaper timer: Daily images from Bing and NASA APOD (still thumbnails on video days; no video downloads)
+- Wallpaper timer: One landscape wallpaper from Wallhaven daily
 
 **Helper scripts** (installed to `~/.local/bin`):
 - `sioyek`: Uses native Wayland when its display socket is available, otherwise X11;
   respects an explicit `QT_QPA_PLATFORM` override.
 - `screenshot`: grim + slurp + swappy pipeline
 - `brightness-ctl`: Unified brightness (intel_backlight or ddcci fallback)
-- `wallpaper-of-the-day`: Fetches Bing daily + NASA APOD images, using only still thumbnails for videos
+- `wallpaper-of-the-day`: Downloads one safe-for-work landscape wallpaper from Wallhaven per day
 
 **Desktop entries**: eGrabber Studio (X11, through `x11-run`), Sioyek PDF viewer, DVI Viewer (`dvi-view`: dvipdfmx, then Sioyek)
 

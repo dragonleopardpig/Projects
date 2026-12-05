@@ -132,8 +132,8 @@ the bar's center, with date and time on the right. The bar meets the top edge.
 Umbriel uses dwindle by default. Window opening, closing, and workspace changes
 pick a shader transition using a stable random value for each transition.
 Noctalia chooses a random image from `~/Pictures/Wallpapers` every minute and
-randomizes its wallpaper transition. The existing Home Manager daily timer
-downloads Bing's image and NASA APOD into that folder. The OLO wallpaper remains
+randomizes its wallpaper transition. The Home Manager daily timer adds one
+safe-for-work landscape wallpaper from Wallhaven to that folder. The OLO wallpaper remains
 the fallback when the folder is empty.
 
 The sky-blue NixOS snowflake opens the native launcher, also bound to

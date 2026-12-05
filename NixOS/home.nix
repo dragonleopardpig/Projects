@@ -1,5 +1,10 @@
 { lib, config, osConfig, inputs, pkgs, ... }:
 let
+  dailyWallpaper = pkgs.writeShellApplication {
+    name = "wallpaper-of-the-day";
+    runtimeInputs = [ pkgs.coreutils pkgs.curl pkgs.file pkgs.jq pkgs.util-linux ];
+    text = builtins.readFile ./scripts/wallpaper-of-the-day.sh;
+  };
   megasyncWalkerIcon = pkgs.runCommand "megasync-walker-icon.png"
     { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
     magick "${pkgs.megasync.src}/src/MEGAUpdater/app_ico.ico[0]" -resize 256x256 "PNG32:$out"
@@ -3102,97 +3107,7 @@ in
     '';
   };
 
-  # Daily wallpaper downloader script (Bing + NASA APOD)
-  home.file.".local/bin/wallpaper-of-the-day" = {
-    executable = true;
-    text = ''
-      #!/bin/sh
-      set -eu
-
-      WALLPAPER_DIR="$HOME/Pictures/Wallpapers"
-      TODAY=$(date +%Y-%m-%d)
-      mkdir -p "$WALLPAPER_DIR"
-
-      # --- Bing Wallpaper of the Day ---
-      echo "Fetching Bing wallpaper..."
-      if ! BING_JSON=$(curl -sf "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"); then
-        echo "Warning: Failed to fetch Bing metadata (network/DNS?)"
-      else
-        BING_DATE=$(echo "$BING_JSON" | jq -r '.images[0].startdate' | sed 's/\(....\)\(..\)\(..\)/\1-\2-\3/')
-        BING_PATH=$(echo "$BING_JSON" | jq -r '.images[0].url')
-        BING_FILE="$WALLPAPER_DIR/bing-$BING_DATE.jpg"
-        if [ ! -f "$BING_FILE" ]; then
-          if [ -n "$BING_PATH" ] && [ "$BING_PATH" != "null" ]; then
-            # Try UHD first, fall back to the default URL
-            BING_UHD=$(echo "$BING_PATH" | sed 's/1920x1080/UHD/g')
-            if curl -sf "https://www.bing.com$BING_UHD" -o "$BING_FILE"; then
-              echo "Saved: $BING_FILE"
-            elif curl -sf "https://www.bing.com$BING_PATH" -o "$BING_FILE"; then
-              echo "Saved: $BING_FILE"
-            else
-              echo "Warning: Failed to download Bing wallpaper"
-              rm -f "$BING_FILE"
-            fi
-          else
-            echo "Warning: Could not parse Bing image URL"
-          fi
-        else
-          echo "Bing wallpaper already exists: $BING_FILE"
-        fi
-      fi
-
-      # --- NASA Astronomy Picture of the Day ---
-      echo "Fetching NASA APOD..."
-      # Use DEMO_KEY by default; set NASA_API_KEY env var for your own key
-      NASA_KEY="''${NASA_API_KEY:-DEMO_KEY}"
-      NASA_JSON=$(curl -sf --max-time 20 "https://api.nasa.gov/planetary/apod?api_key=$NASA_KEY&thumbs=true") || NASA_JSON=""
-      if [ -z "$NASA_JSON" ]; then
-        echo "NASA APOD API unavailable; trying NASA's APOD feed"
-        NASA_JSON=$(curl -fsSL --max-time 20 "https://science.nasa.gov/feed/apod-basic/" \
-          | ${pkgs.python3}/bin/python3 ${./noctalia/suite/apod-feed.py}) || NASA_JSON=""
-      fi
-      if [ -z "$NASA_JSON" ]; then
-        echo "Warning: Failed to fetch NASA APOD metadata"
-      else
-        NASA_DATE=$(echo "$NASA_JSON" | jq -r '.date')
-        MEDIA_TYPE=$(echo "$NASA_JSON" | jq -r '.media_type')
-        NASA_FILE="$WALLPAPER_DIR/nasa-apod-$NASA_DATE.jpg"
-        if [ ! -f "$NASA_FILE" ]; then
-          if [ "$MEDIA_TYPE" = "image" ]; then
-            # Prefer hdurl, fall back to url
-            NASA_URL=$(echo "$NASA_JSON" | jq -r '.hdurl // .url')
-            if [ -n "$NASA_URL" ] && [ "$NASA_URL" != "null" ]; then
-              if curl -sf --retry 2 --retry-delay 5 "$NASA_URL" -o "$NASA_FILE"; then
-                echo "Saved: $NASA_FILE"
-              else
-                echo "Warning: Failed to download NASA APOD image from $NASA_URL"
-                rm -f "$NASA_FILE"
-              fi
-            else
-              echo "Warning: Could not parse NASA APOD image URL"
-            fi
-          elif [ "$MEDIA_TYPE" = "video" ]; then
-            echo "NASA APOD is a video today; downloading its thumbnail only"
-            NASA_THUMB=$(echo "$NASA_JSON" | jq -r '.thumbnail_url // empty')
-            if [ -n "$NASA_THUMB" ]; then
-              if curl -sf --retry 2 --retry-delay 5 "$NASA_THUMB" -o "$NASA_FILE"; then
-                echo "Saved thumbnail: $NASA_FILE"
-              else
-                echo "Warning: Failed to download NASA APOD thumbnail"
-                rm -f "$NASA_FILE"
-              fi
-            else
-              echo "Skipping NASA APOD video: no thumbnail available"
-            fi
-          else
-            echo "Skipping NASA APOD media type: $MEDIA_TYPE"
-          fi
-        else
-          echo "NASA APOD already exists: $NASA_FILE"
-        fi
-      fi
-    '';
-  };
+  home.file.".local/bin/wallpaper-of-the-day".source = lib.getExe dailyWallpaper;
 
   systemd.user.services.ags = {
     Unit = {
@@ -4477,20 +4392,13 @@ Please diagnose what caused them and explain how to resolve them."
   # Systemd user service + timer for daily wallpaper downloads
   systemd.user.services.wallpaper-of-the-day = {
     Unit = {
-      Description = "Download daily wallpapers from Bing and NASA APOD";
+      Description = "Download a daily wallpaper from Wallhaven";
       After = [ "network-online.target" ];
       Wants = [ "network-online.target" ];
     };
     Service = {
       Type = "oneshot";
-      ExecStart = "%h/.local/bin/wallpaper-of-the-day";
-      # Persistent=true (below) fires this catch-up run at boot, before the
-      # login shell has set PATH — without an explicit PATH the script's
-      # first external (`date`) returns 127. Pin enough of the env for
-      # curl/jq/yt-dlp/date to resolve regardless of when we run.
-      Environment = [
-        "PATH=/run/wrappers/bin:/etc/profiles/per-user/${config.home.username}/bin:/run/current-system/sw/bin:/usr/bin:/bin"
-      ];
+      ExecStart = lib.getExe dailyWallpaper;
     };
   };
 
