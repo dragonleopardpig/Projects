@@ -114,7 +114,7 @@ in {
     "Mod+F7" = spawn "sioyek-keyboard-lights";
     "Mod+Shift+D" = screenshot "annotate --no-freeze-screen";
     "Mod+Alt+Z" = capture "wayscriber --active";
-    "Print" = screenshot "screenshot-region";
+    "Print" = capture "noctalia msg panel-toggle crian/screenshot-menu:panel";
     "Shift+Print" = screenshot "screenshot-fullscreen all";
     "Ctrl+Print" = screenshot "screenshot-fullscreen pick";
     "Alt+Print" = screenshot "screenshot-window";

@@ -117,6 +117,8 @@
         xdg.dataFile = sgHolidayDataFiles // {
           "noctalia-suite/noctalia/plugins/screen-recorder".source = suite.screenRecorderPlugin;
           "noctalia-suite/noctalia/plugins/umbriel-shaders".source = suite.umbrielShadersPlugin;
+          "noctalia-suite/noctalia/plugins/screen-toolkit".source = suite.screenToolkitPlugin;
+          "noctalia-suite/noctalia/plugins/screenshot-menu".source = suite.screenshotMenuPlugin;
           "noctalia-suite/noctalia/plugins/syncthing-status" = {
             source = suite.syncthingStatusPlugin;
             force = true;

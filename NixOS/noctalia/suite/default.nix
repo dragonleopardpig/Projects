@@ -255,6 +255,20 @@ let
     hash = "sha256-siGcxks5+1abZFZW0NcJMKmP16INfXWPAYsST/oo5kw=";
   };
   umbrielShadersPlugin = "${umbrielShadersSource}/umbriel-shaders";
+  screenPluginsSource = pkgs.fetchFromGitHub {
+    owner = "noctalia-dev";
+    repo = "community-plugins";
+    rev = "875b56073155f2c858d394210228cffca855f744";
+    hash = "sha256-DVmwaWXecrkwGdfDLpTPko/fnYC/xvYrOz4XRkcFVF4=";
+  };
+  screenToolkitPlugin = "${screenPluginsSource}/screen-toolkit";
+  screenshotMenuPlugin = pkgs.runCommand "noctalia-screenshot-menu-plugin" { } ''
+    mkdir -p "$out"
+    cp -r ${screenPluginsSource}/screenshot-menu/. "$out/"
+    chmod u+w "$out/plugin.toml"
+    substituteInPlace "$out/plugin.toml" \
+      --replace-fail 'placement = "floating"' $'placement = "floating"\nlayer = "overlay"'
+  '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
     cp -r ${pluginInputs.agent-status.lib.pluginDir} $out/agent-status
@@ -295,7 +309,7 @@ local state = "idle"'
       echo "self-test: a panel without max_height passed the lint"; exit 1
     fi
     grep -q 'requires max_height' bad.log
-    ${lib.getExe shell} plugins lint ${pluginsDir}/*/ ${screenRecorderPlugin}/
+    ${lib.getExe shell} plugins lint ${pluginsDir}/*/ ${screenRecorderPlugin}/ ${screenToolkitPlugin}/ ${screenshotMenuPlugin}/
     touch $out
   '';
   # Every bar icon has its own neon colour (no two alike, neighbours clearly apart) and the
@@ -385,7 +399,10 @@ local state = "idle"'
   '';
   shellRunner = pkgs.writeShellApplication {
     name = "noctalia-suite-shell";
-    runtimeInputs = [ suiteTools pkgs.coreutils pkgs.ddcutil pkgs.brightnessctl ];
+    runtimeInputs = [
+      suiteTools pkgs.coreutils pkgs.ddcutil pkgs.brightnessctl
+      pkgs.hyprpicker pkgs.zbar pkgs.qrencode pkgs.translate-shell pkgs.pulseaudio
+    ];
     text = ''
       export NOCTALIA_CONFIG_HOME=${configHome}
       user_config_home="''${XDG_CONFIG_HOME:-$HOME/.config}/noctalia-suite"
@@ -505,6 +522,7 @@ local state = "idle"'
 in {
   inherit (theme) kittyPalettes;
   inherit umbrielShadersPlugin;
+  inherit screenToolkitPlugin screenshotMenuPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;

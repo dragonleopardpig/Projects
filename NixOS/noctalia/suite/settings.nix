@@ -103,6 +103,10 @@ in
   weather = { enabled = true; unit = "celsius"; };
   control_center = {
     width = 800;
+    shortcuts = map (type: { inherit type; }) [
+      "wifi" "bluetooth" "caffeine" "nightlight" "notification" "power_profile"
+      "alexander/screen-toolkit:toggle"
+    ];
     calendar = {
       show_lunar_calendar = true;
     };
@@ -136,6 +140,8 @@ in
       "noctalia/bitwarden"
       "prponkshe/umbriel-displays"      # community: resolution/scale/arrangement -> umbriel/outputs.toml
       "barrulus/umbriel-shaders"        # official: choose GPU effects and animations
+      "alexander/screen-toolkit"
+      "crian/screenshot-menu"
       "community/kitty-control"         # local/community: kitty terminal control panel
       "local/agent-status"              # local: Antigravity lifecycle status + scratchpad toggle
       "local/gpu-status"                # local: active renderer GPU + per-monitor scanout GPU
