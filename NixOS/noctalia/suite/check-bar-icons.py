@@ -144,13 +144,20 @@ def problems(config, plugins_dir):
     sections = [bar.get(side, []) for side in ("start", "center", "end")]
 
     coloured = []
+    light_colours = set()
     for name in itertools.chain(*sections):
         if name in UNCOLOURED:
             continue
         colour = widgets.get(name, {}).get("color")
-        if not isinstance(colour, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", colour):
-            found.append(f"{name}: no colour of its own (widget.{name}.color)")
+        if not isinstance(colour, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}/#[0-9A-Fa-f]{6}", colour):
+            found.append(f"{name}: missing dark/light colour pair (widget.{name}.color)")
             continue
+        colour, light = colour.upper().split("/")
+        if contrast(light, "#DFEAE6") < MIN_CONTRAST:
+            found.append(f"{name}: {light} is too light for the light bar")
+        if light in light_colours:
+            found.append(f"{name}: {light} is already used by another icon in light mode")
+        light_colours.add(light)
         if name not in WHITE_OK:
             _, a, b = lab(colour)
             if math.hypot(a, b) < MIN_CHROMA:

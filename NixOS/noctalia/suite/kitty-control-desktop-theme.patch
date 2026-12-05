@@ -1,0 +1,37 @@
+diff --git a/panel.luau b/panel.luau
+--- a/panel.luau
++++ b/panel.luau
+@@ -10,4 +10,5 @@
+ -- Color theme definitions
+ local THEMES = {
++  desktop = { name = "Follow Desktop", config = "" },
+   ["olo-neon"] = {
+     name = "OLO-Neon",
+@@ -248,5 +249,5 @@
+   scrollback_lines = 10000,
+   -- Theme & Status
+-  theme = "olo-neon",
++  theme = "desktop",
+   status = "Ready"
+ }
+@@ -331,5 +332,5 @@
+   local path = noctalia.expandPath(OVERRIDES_PATH)
+   local shellEnvPath = noctalia.expandPath(SHELL_ENV_PATH)
+-  local themeDef = THEMES[state.theme] or THEMES["olo-neon"]
++  local themeDef = THEMES[state.theme] or THEMES.desktop
+ 
+   local lines = {
+@@ -903,5 +904,5 @@
+   -- 8. Color Themes Card
+   local themeGrid = {}
+-  local themeKeys = { "olo-neon", "cyberpunk", "tokyonight", "catppuccin", "gruvbox", "nord" }
++  local themeKeys = { "desktop", "olo-neon", "cyberpunk", "tokyonight", "catppuccin", "gruvbox", "nord" }
+ 
+   for i = 1, #themeKeys, 2 do
+@@ -992,5 +993,5 @@
+         state.tab_bar_style = "powerline"
+         state.scrollback_lines = 10000
+-        state.theme = "olo-neon"
++        state.theme = "desktop"
+         applyConfig()
+         render()

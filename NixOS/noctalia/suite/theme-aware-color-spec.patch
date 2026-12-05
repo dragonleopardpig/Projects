@@ -1,0 +1,60 @@
+diff --git a/lib/ui/palette.h b/lib/ui/palette.h
+--- a/lib/ui/palette.h
++++ b/lib/ui/palette.h
+@@ -84,8 +84,9 @@
+   Color fixed = clearColor();
+   float alpha = 1.0F;
++  std::optional<Color> light;
+ };
+ 
+ constexpr bool operator==(const ColorSpec& a, const ColorSpec& b) noexcept {
+-  return a.role == b.role && a.fixed == b.fixed && a.alpha == b.alpha;
++  return a.role == b.role && a.fixed == b.fixed && a.alpha == b.alpha && a.light == b.light;
+ }
+ 
+diff --git a/lib/ui/palette.cpp b/lib/ui/palette.cpp
+--- a/lib/ui/palette.cpp
++++ b/lib/ui/palette.cpp
+@@ -147,4 +147,7 @@
+ Color resolveColorSpec(const ColorSpec& color) noexcept {
+   Color resolved = color.role.has_value() ? colorForRole(*color.role) : color.fixed;
++  if (isResolvedLightTheme() && color.light.has_value()) {
++    resolved = *color.light;
++  }
+   resolved.a *= color.alpha;
+   return resolved;
+diff --git a/src/config/config_types.cpp b/src/config/config_types.cpp
+--- a/src/config/config_types.cpp
++++ b/src/config/config_types.cpp
+@@ -36,5 +36,5 @@
+     message += "invalid color value \"";
+     message += raw;
+-    message += "\" (expected a color role token or hex color)";
++    message += "\" (expected a color role token, hex color, or dark/light hex pair)";
+     return message;
+   }
+@@ -45,4 +45,14 @@
+     if (tryParseHexColor(trimmed, fixed)) {
+       return fixedColorSpec(fixed);
++    }
++    const auto separator = trimmed.find('/');
++    if (separator != std::string::npos) {
++      Color light;
++      if (tryParseHexColor(trimmed.substr(0, separator), fixed)
++          && tryParseHexColor(trimmed.substr(separator + 1), light)) {
++        ColorSpec spec = fixedColorSpec(fixed);
++        spec.light = light;
++        return spec;
++      }
+     }
+     if (auto role = colorRoleFromToken(trimmed)) {
+@@ -659,4 +669,9 @@
+   Color color = spec.fixed;
+   color.a *= spec.alpha;
++  if (spec.light.has_value()) {
++    Color light = *spec.light;
++    light.a *= spec.alpha;
++    return colorToConfigString(color) + "/" + colorToConfigString(light);
++  }
+   return colorToConfigString(color);
+ }

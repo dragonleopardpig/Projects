@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, kittyTemplate, kittyReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -88,7 +88,15 @@ in
     source = "custom";
     custom_palette = themeName;
     sync_color_scheme = true;
-    templates = { builtin_ids = [ ]; community_ids = [ ]; };
+    templates = {
+      builtin_ids = [ ];
+      community_ids = [ ];
+      user.kitty-desktop = {
+        input_path = kittyTemplate;
+        output_path = "$XDG_CONFIG_HOME/kitty/themes/noctalia-desktop.conf";
+        post_hook = kittyReloadCommand;
+      };
+    };
   };
   notification.enable_daemon = true;
   location = { auto_locate = false; latitude = 1.3521; longitude = 103.8198; };
@@ -187,9 +195,7 @@ in
     center = barCenter;
     end = barEnd;
   };
-  # Every icon has its own neon colour, never repeated (theme.nix barAccents; the barColors
-  # check fails the build on a repeat).  Native warning/mute/attention colours and the
-  # plugins' failure red still mark exceptional states; the power button stays white.
+  # Each icon has a distinct accent in either shell theme.
   widget = withPinMenu {
     launcher = {
       custom_image = launcherIcon;
@@ -233,7 +239,7 @@ in
       color = barAccents.turquoise;
       actions.left = "exec ${displayOrientationCommand}";
     };
-    session.color = "#FFFFFF";
+    session.color = "#FFFFFF/#102B2B";
     # Plugin bar widgets (see plugins.enabled above).  A plugin's resting colour is this
     # `color`; it switches to its own colour only for a failure.  Their left click is spelt
     # out as an action (the same thing their script did) so it also works from the tray

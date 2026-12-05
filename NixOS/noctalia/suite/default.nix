@@ -207,6 +207,11 @@ let
       --replace-fail @pauseLogo@ ${barLogos.syncthing.pause} \
       --replace-fail @syncLogo@ ${barLogos.syncthing.sync}
   '';
+  kittyControlPlugin = pkgs.runCommand "noctalia-kitty-control-themed" { nativeBuildInputs = [ pkgs.patch ]; } ''
+    cp -r ${pluginInputs.kitty-control.lib.pluginDir} "$out"
+    chmod -R u+w "$out"
+    patch -d "$out" -p1 < ${./kitty-control-desktop-theme.patch}
+  '';
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
     cp -r ${pluginInputs.agent-status.lib.pluginDir} $out/agent-status
@@ -215,7 +220,7 @@ let
     cp -r ${pluginInputs.always-on.lib.pluginDir} $out/always-on
     cp -r ${pluginInputs.backup-status.lib.pluginDir} $out/backup-status
     cp -r ${pluginInputs.gpu-status.lib.pluginDir} $out/gpu-status
-    cp -r ${pluginInputs.kitty-control.lib.pluginDir} $out/kitty-control
+    cp -r ${kittyControlPlugin} $out/kitty-control
     cp -r ${pluginInputs.rclone-control.lib.pluginDir} $out/rclone-status
     cp -r ${pluginInputs.rsync-status.lib.pluginDir} $out/rsync-status
   '';
@@ -258,8 +263,8 @@ local state = "idle"'
     icons() {
       python3 ${./check-bar-icons.py} --plugins ${pluginsDir} "$@"
     }
-    sed 's/^color = "#4DA9FF"$/color = "#CCFF00"/' ${shellConfig} > repeated.toml
-    sed 's/^color = "#4DA9FF"$/color = "#2A3BA0"/' ${shellConfig} > dark.toml
+    sed 's/^color = "#4DA9FF\//color = "#CCFF00\//' ${shellConfig} > repeated.toml
+    sed 's/^color = "#4DA9FF\//color = "#2A3BA0\//' ${shellConfig} > dark.toml
     if cmp -s repeated.toml ${shellConfig}; then
       echo "self-test: the volume colour was not found to change"; exit 1
     fi
@@ -321,6 +326,8 @@ local state = "idle"'
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
+    kittyTemplate = "${shell.src}/assets/templates/kitty/kitty.conf";
+    kittyReloadCommand = "${pkgs.procps}/bin/pkill -USR1 -x kitty || true; ${pkgs.procps}/bin/pkill -USR1 -x '[.]kitty-wrapped' || true";
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
@@ -451,7 +458,7 @@ local state = "idle"'
     EOF
   '';
 in {
-  inherit syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
+  inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;

@@ -53,43 +53,39 @@ let
 in {
   name = "OLO-Neon";
   inherit dark light neon;
-  # Bar icon colours: neon, one per icon, never repeated (settings.nix assigns them; the
-  # barIcons check measures them).  Every one reads at 4.5:1 or better even with the bar at
-  # 60% opacity over a mid-grey wallpaper: the reds, pinks, blues and purples that fell short
-  # were brightened within their own hue (2026-11-21).  Keep these apart from the OLO
-  # control-fill palette.
+  # Each pair gives the dark-shell and light-shell colours in that order.
   barAccents = {
-    apricot = "#F2995A";
-    brightVermilion = "#FF8142";
-    darkOrange = "#FF8800";
-    amber = "#FFB300";
-    schoolBusYellow = "#F9DC05";
-    neonYellowGreen = "#CCFF00";
-    neonLime = "#7CFF2B";
-    neonGreen = "#1EFF6E";
-    aquamarine = "#00FFC8";
-    electricBlue = "#00ECFF";
-    brightDodgerBlue = "#4DA9FF";
-    periwinkle = "#8A9FFF";
-    brightViolet = "#AD94FF";
-    brightPurple = "#D681FE";
-    brightMagenta = "#FF63FC";
-    brightHotPink = "#FF70CE";
-    brightRose = "#F58099";
-    candyPink = "#FF8ABB";
+    apricot = "#F2995A/#684227";
+    brightVermilion = "#FF8142/#6E371C";
+    darkOrange = "#FF8800/#6E3A00";
+    amber = "#FFB300/#6E4D00";
+    schoolBusYellow = "#F9DC05/#6B5F02";
+    neonYellowGreen = "#CCFF00/#586E00";
+    neonLime = "#7CFF2B/#356E12";
+    neonGreen = "#1EFF6E/#0D6E2F";
+    aquamarine = "#00FFC8/#006E56";
+    electricBlue = "#00ECFF/#00656E";
+    brightDodgerBlue = "#4DA9FF/#21496E";
+    periwinkle = "#8A9FFF/#3B446E";
+    brightViolet = "#AD94FF/#4A406E";
+    brightPurple = "#D681FE/#5C376D";
+    brightMagenta = "#FF63FC/#6E2B6C";
+    brightHotPink = "#FF70CE/#6E3059";
+    brightRose = "#F58099/#693742";
+    candyPink = "#FF8ABB/#6E3B50";
     # tints
-    skyBlue = "#6BC5FF";
-    peach = "#FFA07A";
-    lemon = "#FFF57A";
-    mint = "#9CFFD0";
-    springBud = "#C4FF7A";
-    lilac = "#E6A3FF";
-    bubblegum = "#FF9AE0";
-    coral = "#FF8A8A";
-    turquoise = "#42E8CB";
-    gold = "#FFC86B";
-    paleGold = "#FFE4A0";
-    teal = "#20B9B9";
+    skyBlue = "#6BC5FF/#2E556E";
+    peach = "#FFA07A/#6E4534";
+    lemon = "#FFF57A/#6E6934";
+    mint = "#9CFFD0/#436E59";
+    springBud = "#C4FF7A/#546E34";
+    lilac = "#E6A3FF/#63466E";
+    bubblegum = "#FF9AE0/#6E4260";
+    coral = "#FF8A8A/#6E3B3B";
+    turquoise = "#42E8CB/#1C6457";
+    gold = "#FFC86B/#6E562E";
+    paleGold = "#FFE4A0/#6E6245";
+    teal = "#20B9B9/#0E5050";
   };
   fontConfig = pkgs.writeText "olo-neon-fonts.conf" ''
     <?xml version="1.0"?>

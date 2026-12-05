@@ -39,6 +39,7 @@
           # Tooltips for the bar buttons that had none (launcher, media, control
           # center, caffeine, notifications, session).
           ./suite/bar-widget-tooltips.patch
+          ./suite/theme-aware-color-spec.patch
           # Pin / Unpin for every bar widget: `actions.right = "widget-menu"` opens a native
           # menu (the widget's own right-click action, then Unpin from bar); an unpinned widget
           # (`[widget.<name>] enabled = false`) sits in the tray's down-arrow drawer, where a
@@ -122,7 +123,7 @@
             force = true;
           };
           "noctalia-suite/noctalia/plugins/kitty-control" = {
-            source = noctalia-kitty-control.lib.pluginDir;
+            source = suite.kittyControlPlugin;
             force = true;
           };
           "noctalia-suite/noctalia/plugins/agent-status" = {
