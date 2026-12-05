@@ -23,6 +23,8 @@ let
       ./keyboard-only-wake.patch
       ./rotate-relative-pointer.patch
       ./protect-typing-focus.patch
+      # Backport the config validator used by Umbriel Shaders (upstream 9180a95).
+      ./umbriel-validate-json.patch
     ];
   });
   lockAndBlank = pkgs.writeShellApplication {
@@ -246,6 +248,13 @@ let
     patch -d "$out" -p1 < ${./kitty-control-theme-modes.patch}
     substituteInPlace "$out/panel.luau" --replace-fail @kittyBlur@ ${lib.getExe kittyBlur}
   '';
+  umbrielShadersSource = pkgs.fetchFromGitHub {
+    owner = "noctalia-dev";
+    repo = "official-plugins";
+    rev = "41110b6f3c6989751d64df432cf35b89c51958f7";
+    hash = "sha256-siGcxks5+1abZFZW0NcJMKmP16INfXWPAYsST/oo5kw=";
+  };
+  umbrielShadersPlugin = "${umbrielShadersSource}/umbriel-shaders";
   pluginsDir = pkgs.runCommand "noctalia-local-plugins" { } ''
     mkdir -p $out
     cp -r ${pluginInputs.agent-status.lib.pluginDir} $out/agent-status
@@ -255,6 +264,7 @@ let
     cp -r ${pluginInputs.backup-status.lib.pluginDir} $out/backup-status
     cp -r ${pluginInputs.gpu-status.lib.pluginDir} $out/gpu-status
     cp -r ${kittyControlPlugin} $out/kitty-control
+    cp -r ${umbrielShadersPlugin} $out/umbriel-shaders
     cp -r ${pluginInputs.rclone-control.lib.pluginDir} $out/rclone-status
     cp -r ${pluginInputs.rsync-status.lib.pluginDir} $out/rsync-status
   '';
@@ -405,7 +415,7 @@ local state = "idle"'
   # Includes are merged before this small entrypoint, in the order shown.
   userCompositorConfig = toml.generate "umbriel-user.toml" {
     include.files = [ compositorConfig ];
-    include.optional.files = [ "~/.config/umbriel/kitty-blur.toml" "~/.config/umbriel/outputs.toml" "~/.config/umbriel/overrides.toml" ];
+    include.optional.files = [ "~/.config/umbriel/noctalia-shaders.toml" "~/.config/umbriel/kitty-blur.toml" "~/.config/umbriel/outputs.toml" "~/.config/umbriel/overrides.toml" ];
   };
   userCompositorService = pkgs.writeText "umbriel-user-config.conf" ''
     [Service]
@@ -494,6 +504,7 @@ local state = "idle"'
   '';
 in {
   inherit (theme) kittyPalettes;
+  inherit umbrielShadersPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;

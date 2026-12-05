@@ -2,7 +2,7 @@
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
-  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "kitty-control" "kill-window" "display-orientation" "session" ];
+  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "umbriel-shaders" "kitty-control" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
   # it has one) and "Unpin from bar".  An unpinned icon moves into the tray's down-arrow
@@ -135,6 +135,7 @@ in
       "noctalia/screen_recorder"
       "noctalia/bitwarden"
       "prponkshe/umbriel-displays"      # community: resolution/scale/arrangement -> umbriel/outputs.toml
+      "barrulus/umbriel-shaders"        # official: choose GPU effects and animations
       "community/kitty-control"         # local/community: kitty terminal control panel
       "local/agent-status"              # local: Antigravity lifecycle status + scratchpad toggle
       "local/gpu-status"                # local: active renderer GPU + per-monitor scanout GPU
@@ -266,6 +267,12 @@ in
     backup-status = { type = "local/backup-status:bar"; color = barAccents.brightMagenta; actions.left = "panel-toggle local/backup-status:panel"; };
     gpu-status = { type = "local/gpu-status:bar"; color = barAccents.springBud; actions.left = "panel-toggle prponkshe/umbriel-displays:panel"; };
     umbriel-displays = { type = "prponkshe/umbriel-displays:bar"; color = barAccents.brightPurple; actions.left = "panel-toggle prponkshe/umbriel-displays:panel"; };
+    umbriel-shaders = {
+      type = "barrulus/umbriel-shaders:shaders-bar";
+      color = barAccents.lemon;
+      enabled = false;
+      actions.left = "panel-toggle barrulus/umbriel-shaders:shaders";
+    };
     kitty-control = { type = "community/kitty-control:bar"; color = barAccents.coral; actions.left = "panel-toggle community/kitty-control:panel"; };
   };
 }
