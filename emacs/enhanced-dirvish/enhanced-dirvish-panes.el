@@ -1011,14 +1011,14 @@ Keeps shell process & CWD alive while hidden."
                 (setq idx (1+ idx))
                 (let* ((loc (car pin))
                        (lbl (cdr pin))
-                       (keycap (if (<= idx 9) (propertize (format "[%d]" idx) 'face 'enhanced-dirvish-hint-key) "   "))
-                       (txt (if rail (format "  %s%s\n" pin-ico (if (<= idx 9) (number-to-string idx) ""))
+                       (keycap (if (<= idx 10) (propertize (format "[%d]" idx) 'face 'enhanced-dirvish-hint-key) "   "))
+                       (txt (if rail (format "  %s%s\n" pin-ico (if (<= idx 10) (number-to-string idx) ""))
                               (format "  %s %s %s\n" pin-ico keycap lbl))))
                   (insert (enhanced-dirvish-add-row-properties
                            txt (list 'enhanced-dirvish-sidebar-loc loc
                                      'mouse-face 'highlight
                                      'pointer 'hand
-                                     'help-echo loc))))))))
+                                     'help-echo (if (= idx 10) (format "%s (g 0)" loc) loc)))))))))
         (unless (enhanced-dirvish-prefs-sidebar-devices-collapsed p)
           (insert "\n" (propertize (if rail " Devs\n" "  DEVICES\n") 'face 'enhanced-dirvish-section-heading))
           (if (null enhanced-dirvish-devices-cache)

@@ -112,11 +112,11 @@ The key is looked up in the alist TABLE or passed to HANDLER."
   "Execute Enhanced Dirvish `g` navigation chord."
   (interactive)
   (let* ((pins (enhanced-dirvish-bookmarks-read))
-         (pin-cmds (cl-loop for i from 1 to (min 9 (length pins))
+         (pin-cmds (cl-loop for i from 1 to 10
                             for pin in pins
                             collect (let ((loc (car pin))
                                           (lbl (cdr pin)))
-                                      (cons (+ ?0 i)
+                                      (cons (if (= i 10) ?0 (+ ?0 i))
                                             (cons lbl (lambda () (interactive) (enhanced-dirvish-open-location loc t)))))))
          (table (append
                  `((?g "Top" . ,(lambda () (interactive) (goto-char (point-min))))
@@ -711,7 +711,7 @@ Shift-F10."
                    ("10XER CHORDS & MEDIA"
                     ("m <a-z> / ' <a-z>" "10xer: Set / Jump Persistent Letter Bookmark")
                     ("C-u / C-d / C-b / C-f" "10xer: Half Page Up / Down / Page Up / Down")
-                    ("g <key>" "Go: h Home, e Computer, t Trash, n Network, r Recent, 1-9 Pins, +/- Pin")
+                    ("g <key>" "Go: h Home, e Computer, t Trash, n Network, r Recent, 1-9 Pins, 0 Pin 10, +/- Pin")
                     (", <key>" "Sort: a Name, m Mod, s Size, e Type, x Ext, b Created, u Unsorted, n Natural, l Reverse, f Folders first, g Group")
                     ("Repeat sort chord" "Selecting the same sort key again reverses its order")
                     ("; <key>" "Actions: t Term, c Compress, e/E Extract, 1-9 Action, . Folder Action")
