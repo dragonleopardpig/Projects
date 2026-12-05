@@ -2,8 +2,8 @@ use crate::ffi::*;
 use crate::latex::LatexCache;
 use crate::layout::{
     build_rich_pango_layout, document_bounds, ensure_all_tree_bboxes, ensure_minimum_node_sizes,
-    measure_single_node, measure_table, node_badge_widths, relayout_document, shift_subtree,
-    update_badge_hitboxes, update_single_badge_hitbox, AssetCache,
+    measure_single_node, node_badge_widths, relayout_document, shift_subtree, update_badge_hitboxes,
+    update_single_badge_hitbox, AssetCache,
 };
 use crate::model::*;
 use std::collections::HashSet;
@@ -358,22 +358,63 @@ fn draw_node_table(
     fg: Rgba,
     accent: Rgba,
     latex_cache: &LatexCache,
-) {
-    let m = measure_table(cr, table, font_str, latex_cache);
+) -> f64 {
     let rows = table.rows.max(1);
     let cols = table.columns.max(1);
+    let mut col_widths = vec![28.0f64; cols];
+    let mut row_heights = vec![24.0f64; rows];
+    let cell_pad_x = 12.0;
+    let cell_pad_y = 8.0;
 
+    let mut layouts: Vec<Option<PangoLayout>> = Vec::with_capacity(table.cells.len());
+    for cell in &table.cells {
+        if cell.row >= rows || cell.col >= cols {
+            layouts.push(None);
+            continue;
+        }
+        let layout = if !cell.text.trim().is_empty() {
+            build_rich_pango_layout(cr, &cell.text, font_str, 260.0, fg, &cell.align, latex_cache).ok()
+        } else {
+            None
+        };
+        if let Some(ref l) = layout {
+            let (pw, ph) = l.pixel_size();
+            let need_w = pw + cell_pad_x;
+            let need_h = ph + cell_pad_y;
+
+            let cspan = cell.colspan.max(1).min(cols - cell.col);
+            let rspan = cell.rowspan.max(1).min(rows - cell.row);
+
+            let cur_w: f64 = col_widths[cell.col..cell.col + cspan].iter().sum();
+            if need_w > cur_w {
+                let add = (need_w - cur_w) / cspan as f64;
+                for w in &mut col_widths[cell.col..cell.col + cspan] {
+                    *w += add;
+                }
+            }
+            let cur_h: f64 = row_heights[cell.row..cell.row + rspan].iter().sum();
+            if need_h > cur_h {
+                let add = (need_h - cur_h) / rspan as f64;
+                for h in &mut row_heights[cell.row..cell.row + rspan] {
+                    *h += add;
+                }
+            }
+        }
+        layouts.push(layout);
+    }
+
+    let total_h: f64 = row_heights.iter().sum();
     let mut col_x = vec![x; cols + 1];
     for c in 0..cols {
-        col_x[c + 1] = col_x[c] + m.col_widths[c];
+        col_x[c + 1] = col_x[c] + col_widths[c];
     }
     let mut row_y = vec![y; rows + 1];
     for r in 0..rows {
-        row_y[r + 1] = row_y[r] + m.row_heights[r];
+        row_y[r + 1] = row_y[r] + row_heights[r];
     }
 
     cr.save();
-    for cell in &table.cells {
+    for (cell, layout_opt) in table.cells.iter().zip(layouts.into_iter()) {
         if cell.row >= rows || cell.col >= cols {
             continue;
         }
@@ -394,29 +435,21 @@ fn draw_node_table(
         cr.rectangle(cx, cy, cw, ch);
         cr.stroke();
 
-        if !cell.text.trim().is_empty() {
-            if let Ok(layout) = build_rich_pango_layout(
-                cr,
-                &cell.text,
-                font_str,
-                (cw - 8.0).max(20.0),
-                fg,
-                &cell.align,
-                latex_cache,
-            ) {
-                let (pw, ph) = layout.pixel_size();
-                let tx = match cell.align.as_str() {
-                    "center" => cx + (cw - pw) / 2.0,
-                    "right" => cx + cw - pw - 5.0,
-                    _ => cx + 5.0,
-                };
-                let ty = cy + (ch - ph) / 2.0;
-                cr.set_rgba(fg.r, fg.g, fg.b, 1.0);
-                layout.update_and_show(cr, tx, ty);
-            }
+        if let Some(layout) = layout_opt {
+            layout.set_width_px(Some((cw - 8.0).max(20.0)));
+            let (pw, ph) = layout.pixel_size();
+            let tx = match cell.align.as_str() {
+                "center" => cx + (cw - pw) / 2.0,
+                "right" => cx + cw - pw - 5.0,
+                _ => cx + 5.0,
+            };
+            let ty = cy + (ch - ph) / 2.0;
+            cr.set_rgba(fg.r, fg.g, fg.b, 1.0);
+            layout.update_and_show(cr, tx, ty);
         }
     }
     cr.restore();
+    total_h
 }
 
 fn draw_single_node_only(
@@ -673,7 +706,7 @@ fn draw_single_node_only(
 
     // 3. Optional table
     if let Some(ref tbl) = n.table {
-        draw_node_table(
+        let total_h = draw_node_table(
             cr,
             tbl,
             inner_x,
@@ -683,8 +716,7 @@ fn draw_single_node_only(
             branch_color,
             latex_cache,
         );
-        let tm = measure_table(cr, tbl, &n.style.nodefont, latex_cache);
-        cursor_y += tm.total_h + 4.0;
+        cursor_y += total_h + 4.0;
     }
 
     // 4. Optional tags row
@@ -852,13 +884,29 @@ fn draw_node_recursive(
     }
 }
 
+const MAX_SURFACE_DIM: i32 = 5120;
+
 pub struct PanCache {
     pub surface: CairoSurface,
     pub origin_x: f64,
     pub origin_y: f64,
     pub eff_scale: f64,
+    pub scale: f64,
+    pub dpr: f64,
+    pub logical_w: i32,
+    pub logical_h: i32,
     pub scene_version: u64,
     pub transparent_bg: bool,
+}
+
+pub struct PanSurfaceInfo {
+    pub logical_w: i32,
+    pub logical_h: i32,
+    pub cache_origin_x: f64,
+    pub cache_origin_y: f64,
+    pub scale: f64,
+    pub scene_version: u64,
+    pub actual_dpr: f64,
 }
 
 pub enum DragKind {
@@ -887,6 +935,9 @@ pub struct DragCache {
     pub h: i32,
     pub rw: i32,
     pub rh: i32,
+    pub dpr: f64,
+    pub tile_size: i32,
+    pub prev_dirty_px: Option<(i32, i32, i32, i32)>,
     pub undo_recorded: bool,
 }
 
@@ -894,6 +945,7 @@ pub struct DragCache {
 pub struct RenderBuffers {
     pub viewport_surface: Option<CairoSurface>,
     pub png_raw_scratch: Vec<u8>,
+    pub png_idat_scratch: Vec<u8>,
     pub png_out_buf: Vec<u8>,
     pub pan_cache: Option<PanCache>,
     pub drag_cache: Option<DragCache>,
@@ -940,7 +992,7 @@ fn paint_scene_to_surface(
         cr.restore();
     }
     cr.save();
-    let s = eff_scale.clamp(0.025, 8.0);
+    let s = eff_scale.clamp(0.025, 16.0);
     cr.scale(s, s);
     cr.translate(-origin_x, -origin_y);
     let view_world = Rect {
@@ -985,6 +1037,60 @@ fn pan_cache_covers(
     }
 }
 
+fn build_overscanned_pan_cache(
+    existing: Option<PanCache>,
+    doc: &MapDocument,
+    assets: &AssetCache,
+    latex_cache: &LatexCache,
+    w: i32,
+    h: i32,
+    dpr: f64,
+    min_pad: i32,
+    max_pad: i32,
+) -> Result<Option<PanCache>, String> {
+    let dpr = dpr.clamp(1.0, 3.0);
+    let max_log_w = (MAX_SURFACE_DIM as f64 / dpr).floor() as i32;
+    let max_log_h = (MAX_SURFACE_DIM as f64 / dpr).floor() as i32;
+    let pad_x = (w / 2).clamp(min_pad, max_pad).min(((max_log_w - w) / 2).max(0));
+    let pad_y = (h / 2).clamp(min_pad, max_pad).min(((max_log_h - h) / 2).max(0));
+    let cw = (w + 2 * pad_x).min(max_log_w).max(w);
+    let ch = (h + 2 * pad_y).min(max_log_h).max(h);
+    let pw = (cw as f64 * dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    let actual_dpr = pw as f64 / cw.max(1) as f64;
+    let ph = (ch as f64 * actual_dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    let scale = doc.scale.clamp(0.05, 8.0);
+    let eff_scale = (scale * actual_dpr).clamp(0.025, 16.0);
+    let c_origin_x = doc.origin_x - (pad_x as f64) / scale;
+    let c_origin_y = doc.origin_y - (pad_y as f64) / scale;
+
+    let surface = match existing {
+        Some(prev) if prev.surface.width == pw && prev.surface.height == ph => prev.surface,
+        _ => CairoSurface::new_argb32(pw, ph)?,
+    };
+    paint_scene_to_surface(
+        &surface,
+        doc,
+        assets,
+        latex_cache,
+        c_origin_x,
+        c_origin_y,
+        eff_scale,
+        None,
+    )?;
+    Ok(Some(PanCache {
+        surface,
+        origin_x: c_origin_x,
+        origin_y: c_origin_y,
+        eff_scale,
+        scale,
+        dpr: actual_dpr,
+        logical_w: cw,
+        logical_h: ch,
+        scene_version: doc.scene_version,
+        transparent_bg: doc.transparent_bg,
+    }))
+}
+
 fn build_pan_cache(
     doc: &MapDocument,
     assets: &AssetCache,
@@ -993,13 +1099,13 @@ fn build_pan_cache(
     rw: i32,
     rh: i32,
 ) -> Result<Option<PanCache>, String> {
-    let pad_x = ((rw / 2).clamp(128, 256)).min((4096 - rw) / 2);
-    let pad_y = ((rh / 2).clamp(128, 256)).min((4096 - rh) / 2);
+    let pad_x = ((rw / 2).clamp(128, 256)).min((MAX_SURFACE_DIM - rw) / 2);
+    let pad_y = ((rh / 2).clamp(128, 256)).min((MAX_SURFACE_DIM - rh) / 2);
     if pad_x < 64 || pad_y < 64 {
         return Ok(None);
     }
-    let cw = (rw + 2 * pad_x).min(4096);
-    let ch = (rh + 2 * pad_y).min(4096);
+    let cw = (rw + 2 * pad_x).min(MAX_SURFACE_DIM);
+    let ch = (rh + 2 * pad_y).min(MAX_SURFACE_DIM);
     let c_origin_x = doc.origin_x - (pad_x as f64) / eff_scale;
     let c_origin_y = doc.origin_y - (pad_y as f64) / eff_scale;
     let surface = CairoSurface::new_argb32(cw, ch)?;
@@ -1018,6 +1124,10 @@ fn build_pan_cache(
         origin_x: c_origin_x,
         origin_y: c_origin_y,
         eff_scale,
+        scale: doc.scale.clamp(0.05, 8.0),
+        dpr: 1.0,
+        logical_w: cw,
+        logical_h: ch,
         scene_version: doc.scene_version,
         transparent_bg: doc.transparent_bg,
     }))
@@ -1026,7 +1136,7 @@ fn build_pan_cache(
 fn blit_pan_surface(vp: &CairoSurface, cache: &PanCache, off_x: f64, off_y: f64) -> Result<(), String> {
     let cr = CairoContext::new(vp)?;
     cr.set_operator_source();
-    cr.set_source_surface(&cache.surface, -off_x, -off_y);
+    cr.set_source_surface(&cache.surface, -off_x.round(), -off_y.round());
     cr.paint();
     cr.set_operator_over();
     Ok(())
@@ -1156,22 +1266,28 @@ pub fn prepare_document_for_render(
     }
 }
 
-pub fn render_viewport_png_cached<'a>(
+pub fn render_viewport_png_cached_dpr<'a>(
     doc: &mut MapDocument,
     assets: &mut AssetCache,
     latex_cache: &LatexCache,
     bufs: &'a mut RenderBuffers,
     width: i32,
     height: i32,
-) -> Result<&'a [u8], String> {
+    dpr: f64,
+) -> Result<(&'a [u8], f64), String> {
     let w = width.clamp(64, 4096);
     let h = height.clamp(64, 4096);
+    let dpr = dpr.clamp(1.0, 3.0);
+    let pw = (w as f64 * dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    let actual_dpr = pw as f64 / w as f64;
+    let ph = (h as f64 * actual_dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
     doc.viewport_w = w;
     doc.viewport_h = h;
 
     prepare_document_for_render(doc, assets, latex_cache);
 
     let s = doc.scale.clamp(0.05, 8.0);
+    let eff_scale = (s * actual_dpr).clamp(0.025, 16.0);
     let origin_shifted = bufs.last_scene_version == doc.scene_version
         && (bufs.last_scale - s).abs() < 1e-6
         && ((bufs.last_origin_x - doc.origin_x).abs() > 1e-3
@@ -1182,30 +1298,65 @@ pub fn render_viewport_png_cached<'a>(
     bufs.last_scene_version = doc.scene_version;
 
     if let Some(ref cache) = bufs.pan_cache {
-        if let Some((off_x, off_y)) = pan_cache_covers(cache, doc, s, w, h) {
-            let vp = ensure_viewport_surface(&mut bufs.viewport_surface, w, h)?;
+        if let Some((off_x, off_y)) = pan_cache_covers(cache, doc, eff_scale, pw, ph) {
+            let vp = ensure_viewport_surface(&mut bufs.viewport_surface, pw, ph)?;
             blit_pan_surface(vp, cache, off_x, off_y)?;
-            vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)?;
-            return Ok(&bufs.png_out_buf);
+            vp.write_to_png_fast_reused_into(
+                &mut bufs.png_raw_scratch,
+                &mut bufs.png_idat_scratch,
+                &mut bufs.png_out_buf,
+            )?;
+            return Ok((&bufs.png_out_buf, actual_dpr));
         }
     }
 
     if origin_shifted {
-        if let Some(cache) = build_pan_cache(doc, assets, latex_cache, s, w, h)? {
-            if let Some((off_x, off_y)) = pan_cache_covers(&cache, doc, s, w, h) {
-                let vp = ensure_viewport_surface(&mut bufs.viewport_surface, w, h)?;
+        if let Some(cache) = build_overscanned_pan_cache(
+            bufs.pan_cache.take(),
+            doc,
+            assets,
+            latex_cache,
+            w,
+            h,
+            actual_dpr,
+            128,
+            320,
+        )? {
+            if let Some((off_x, off_y)) = pan_cache_covers(&cache, doc, eff_scale, pw, ph) {
+                let vp = ensure_viewport_surface(&mut bufs.viewport_surface, pw, ph)?;
                 blit_pan_surface(vp, &cache, off_x, off_y)?;
                 bufs.pan_cache = Some(cache);
-                vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)?;
-                return Ok(&bufs.png_out_buf);
+                vp.write_to_png_fast_reused_into(
+                    &mut bufs.png_raw_scratch,
+                    &mut bufs.png_idat_scratch,
+                    &mut bufs.png_out_buf,
+                )?;
+                return Ok((&bufs.png_out_buf, actual_dpr));
             }
+            bufs.pan_cache = Some(cache);
         }
     }
 
-    let vp = ensure_viewport_surface(&mut bufs.viewport_surface, w, h)?;
-    paint_scene_to_surface(vp, doc, assets, latex_cache, doc.origin_x, doc.origin_y, s, None)?;
-    vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)?;
-    Ok(&bufs.png_out_buf)
+    let vp = ensure_viewport_surface(&mut bufs.viewport_surface, pw, ph)?;
+    paint_scene_to_surface(vp, doc, assets, latex_cache, doc.origin_x, doc.origin_y, eff_scale, None)?;
+    vp.write_to_png_fast_reused_into(
+        &mut bufs.png_raw_scratch,
+        &mut bufs.png_idat_scratch,
+        &mut bufs.png_out_buf,
+    )?;
+    Ok((&bufs.png_out_buf, actual_dpr))
+}
+
+pub fn render_viewport_png_cached<'a>(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    bufs: &'a mut RenderBuffers,
+    width: i32,
+    height: i32,
+) -> Result<&'a [u8], String> {
+    let (png, _) = render_viewport_png_cached_dpr(doc, assets, latex_cache, bufs, width, height, 1.0)?;
+    Ok(png)
 }
 
 pub fn render_viewport_png(
@@ -1220,7 +1371,90 @@ pub fn render_viewport_png(
     Ok(bytes.to_vec())
 }
 
-pub fn drag_begin(
+pub fn render_pan_surface<'a>(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    bufs: &'a mut RenderBuffers,
+    width: i32,
+    height: i32,
+    dpr: f64,
+) -> Result<(&'a [u8], PanSurfaceInfo), String> {
+    let w = width.clamp(64, 4096);
+    let h = height.clamp(64, 4096);
+    doc.viewport_w = w;
+    doc.viewport_h = h;
+    prepare_document_for_render(doc, assets, latex_cache);
+
+    let prev_cache = bufs.pan_cache.take();
+    let cache = build_overscanned_pan_cache(prev_cache, doc, assets, latex_cache, w, h, dpr, 256, 640)?
+        .ok_or_else(|| "Failed to allocate pan cache surface".to_string())?;
+
+    cache.surface.write_to_png_fast_reused_into(
+        &mut bufs.png_raw_scratch,
+        &mut bufs.png_idat_scratch,
+        &mut bufs.png_out_buf,
+    )?;
+
+    let info = PanSurfaceInfo {
+        logical_w: cache.logical_w,
+        logical_h: cache.logical_h,
+        cache_origin_x: cache.origin_x,
+        cache_origin_y: cache.origin_y,
+        scale: cache.scale,
+        scene_version: cache.scene_version,
+        actual_dpr: cache.dpr,
+    };
+
+    bufs.last_origin_x = doc.origin_x;
+    bufs.last_origin_y = doc.origin_y;
+    bufs.last_scale = cache.scale;
+    bufs.last_scene_version = doc.scene_version;
+    bufs.pan_cache = Some(cache);
+
+    Ok((&bufs.png_out_buf, info))
+}
+
+pub fn pan_offset(
+    doc: &mut MapDocument,
+    bufs: &mut RenderBuffers,
+    dx: f64,
+    dy: f64,
+) -> Option<(i32, i32)> {
+    let s = doc.scale.clamp(0.05, 8.0);
+    doc.origin_x += dx / s;
+    doc.origin_y += dy / s;
+    bufs.last_origin_x = doc.origin_x;
+    bufs.last_origin_y = doc.origin_y;
+    bufs.last_scale = s;
+    bufs.last_scene_version = doc.scene_version;
+
+    if doc.layout_dirty || doc.needs_measure || doc.dirty_measure_node.is_some() {
+        return None;
+    }
+
+    let cache = bufs.pan_cache.as_ref()?;
+    if cache.scene_version != doc.scene_version
+        || cache.transparent_bg != doc.transparent_bg
+        || (cache.scale - s).abs() > 1e-6
+        || cache.logical_w <= 0
+        || cache.logical_h <= 0
+    {
+        return None;
+    }
+
+    let w = doc.viewport_w.max(64);
+    let h = doc.viewport_h.max(64);
+    let off_x = ((doc.origin_x - cache.origin_x) * s).round() as i32;
+    let off_y = ((doc.origin_y - cache.origin_y) * s).round() as i32;
+    if off_x >= 0 && off_y >= 0 && off_x + w <= cache.logical_w && off_y + h <= cache.logical_h {
+        Some((off_x, off_y))
+    } else {
+        None
+    }
+}
+
+fn build_drag_kind(
     doc: &mut MapDocument,
     assets: &mut AssetCache,
     latex_cache: &LatexCache,
@@ -1228,22 +1462,11 @@ pub fn drag_begin(
     kind: &str,
     node_id: Option<i32>,
     move_subtree: bool,
-    w: i32,
-    h: i32,
     rw: i32,
     rh: i32,
-) -> Result<(), String> {
-    let w = w.clamp(64, 4096);
-    let h = h.clamp(64, 4096);
-    let rw = rw.clamp(64, 4096);
-    let rh = rh.clamp(64, 4096);
-    doc.viewport_w = w;
-    doc.viewport_h = h;
-
-    prepare_document_for_render(doc, assets, latex_cache);
-    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 8.0);
-
-    let drag_kind = match kind {
+    eff_scale: f64,
+) -> Result<DragKind, String> {
+    match kind {
         "pan" => {
             let need_rebuild = bufs
                 .pan_cache
@@ -1253,7 +1476,7 @@ pub fn drag_begin(
             if need_rebuild {
                 bufs.pan_cache = build_pan_cache(doc, assets, latex_cache, eff_scale, rw, rh)?;
             }
-            DragKind::Pan
+            Ok(DragKind::Pan)
         }
         "move" => {
             let nid = node_id
@@ -1285,7 +1508,7 @@ pub fn drag_begin(
                 eff_scale,
             );
             let cached_side = doc.nodes[&nid].side;
-            DragKind::MoveNode {
+            Ok(DragKind::MoveNode {
                 node_id: nid,
                 move_subtree,
                 moved_ids,
@@ -1295,7 +1518,7 @@ pub fn drag_begin(
                 fg_world_y,
                 fg_pad_world,
                 cached_side,
-            }
+            })
         }
         "resize" => {
             let nid = node_id
@@ -1324,14 +1547,575 @@ pub fn drag_begin(
                 .map(|r| r.layout == LayoutKind::Manual)
                 .unwrap_or(false);
             let needs_final_relayout = doc.source_format == SourceFormat::Org && !is_manual;
-            DragKind::ResizeNode {
+            Ok(DragKind::ResizeNode {
                 node_id: nid,
                 static_bg,
                 needs_final_relayout,
+            })
+        }
+        other => Err(format!("Unknown drag kind: {other}")),
+    }
+}
+
+fn world_rect_to_px(
+    r: &Rect,
+    origin_x: f64,
+    origin_y: f64,
+    eff_scale: f64,
+    pw: i32,
+    ph: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let x0 = ((r.x - origin_x) * eff_scale).floor() as i32 - 6;
+    let y0 = ((r.y - origin_y) * eff_scale).floor() as i32 - 6;
+    let x1 = (((r.x + r.w) - origin_x) * eff_scale).ceil() as i32 + 6;
+    let y1 = (((r.y + r.h) - origin_y) * eff_scale).ceil() as i32 + 6;
+    let cx0 = x0.clamp(0, pw);
+    let cy0 = y0.clamp(0, ph);
+    let cx1 = x1.clamp(0, pw);
+    let cy1 = y1.clamp(0, ph);
+    if cx1 > cx0 && cy1 > cy0 {
+        Some((cx0, cy0, cx1 - cx0, cy1 - cy0))
+    } else {
+        None
+    }
+}
+
+fn merge_px_rects(
+    a: Option<(i32, i32, i32, i32)>,
+    b: Option<(i32, i32, i32, i32)>,
+) -> Option<(i32, i32, i32, i32)> {
+    match (a, b) {
+        (Some((ax, ay, aw, ah)), Some((bx, by, bw, bh))) => {
+            let x0 = ax.min(bx);
+            let y0 = ay.min(by);
+            let x1 = (ax + aw).max(bx + bw);
+            let y1 = (ay + ah).max(by + bh);
+            Some((x0, y0, x1 - x0, y1 - y0))
+        }
+        (Some(r), None) | (None, Some(r)) => Some(r),
+        (None, None) => None,
+    }
+}
+
+fn px_rects_intersect(
+    ax: i32,
+    ay: i32,
+    aw: i32,
+    ah: i32,
+    bx: i32,
+    by: i32,
+    bw: i32,
+    bh: i32,
+) -> bool {
+    ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+fn add_connections_dirty_world(
+    doc: &MapDocument,
+    node_ids: &HashSet<i32>,
+    exclude_internal: bool,
+    dirty_world: &mut Option<Rect>,
+) {
+    for conn in &doc.connections {
+        let from_in = node_ids.contains(&conn.from_id);
+        let to_in = node_ids.contains(&conn.to_id);
+        if !from_in && !to_in {
+            continue;
+        }
+        if exclude_internal && from_in && to_in {
+            continue;
+        }
+        let (Some(from_n), Some(to_n)) = (doc.nodes.get(&conn.from_id), doc.nodes.get(&conn.to_id)) else {
+            continue;
+        };
+        let x1 = from_n.posx + from_n.width / 2.0;
+        let y1 = from_n.posy + from_n.height / 2.0;
+        let x2 = to_n.posx + to_n.width / 2.0;
+        let y2 = to_n.posy + to_n.height / 2.0;
+        let (cx, cy) = if conn.drag_x == 0.0 && conn.drag_y == 0.0 {
+            let mx = (x1 + x2) / 2.0;
+            let my = (y1 + y2) / 2.0;
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let dist = (dx * dx + dy * dy).sqrt().max(1.0);
+            (mx - dy / dist * 40.0, my + dx / dist * 40.0)
+        } else {
+            (conn.drag_x, conn.drag_y)
+        };
+        let min_x = x1.min(x2).min(cx) - 190.0;
+        let min_y = y1.min(y2).min(cy) - 140.0;
+        let max_x = x1.max(x2).max(cx) + 190.0;
+        let max_y = y1.max(y2).max(cy) + 140.0;
+        let r = Rect {
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        };
+        *dirty_world = Some(match dirty_world {
+            Some(prev) => merge_rects(prev, &r),
+            None => r,
+        });
+    }
+}
+
+fn add_visible_node_bounds_world(
+    doc: &MapDocument,
+    id: i32,
+    recurse: bool,
+    dirty_world: &mut Option<Rect>,
+) {
+    let Some(n) = doc.nodes.get(&id) else {
+        return;
+    };
+    let margin = if n.callout.is_some() { 160.0 } else { 36.0 };
+    let r = Rect {
+        x: n.posx - margin,
+        y: n.posy - margin,
+        w: n.width + 2.0 * margin,
+        h: n.height + 2.0 * margin,
+    };
+    *dirty_world = Some(match dirty_world {
+        Some(prev) => merge_rects(prev, &r),
+        None => r,
+    });
+    if recurse && !n.fold {
+        for &cid in &n.children {
+            add_visible_node_bounds_world(doc, cid, true, dirty_world);
+        }
+    }
+}
+
+fn push_world_rect(slot: &mut Option<Rect>, r: Rect) {
+    *slot = Some(match slot {
+        Some(prev) => merge_rects(prev, &r),
+        None => r,
+    });
+}
+
+fn compute_drag_dirty_px(
+    doc: &MapDocument,
+    kind: &DragKind,
+    eff_scale: f64,
+    pw: i32,
+    ph: i32,
+) -> Option<(i32, i32, i32, i32)> {
+    let mut dirty_world: Option<Rect> = None;
+
+    match kind {
+        DragKind::Pan => return Some((0, 0, pw, ph)),
+        DragKind::MoveNode {
+            node_id,
+            move_subtree,
+            moved_ids,
+            drag_fg,
+            fg_world_x,
+            fg_world_y,
+            ..
+        } => {
+            if let Some(ref fg) = drag_fg {
+                push_world_rect(
+                    &mut dirty_world,
+                    Rect {
+                        x: *fg_world_x - 2.0 / eff_scale,
+                        y: *fg_world_y - 2.0 / eff_scale,
+                        w: fg.width as f64 / eff_scale + 4.0 / eff_scale,
+                        h: fg.height as f64 / eff_scale + 4.0 / eff_scale,
+                    },
+                );
+            }
+            add_visible_node_bounds_world(doc, *node_id, *move_subtree, &mut dirty_world);
+            if let Some(n) = doc.nodes.get(node_id) {
+                let n_rect = Rect {
+                    x: n.posx,
+                    y: n.posy,
+                    w: n.width,
+                    h: n.height,
+                };
+                if let Some(pid) = n.parent {
+                    if let Some(p) = doc.nodes.get(&pid) {
+                        if !p.fold {
+                            let p_rect = Rect {
+                                x: p.posx,
+                                y: p.posy,
+                                w: p.width,
+                                h: p.height,
+                            };
+                            push_world_rect(
+                                &mut dirty_world,
+                                expand_rect(&merge_rects(&p_rect, &n_rect), 40.0),
+                            );
+                        }
+                    }
+                }
+                if !*move_subtree && !n.fold {
+                    for &cid in &n.children {
+                        if let Some(ch) = doc.nodes.get(&cid) {
+                            let ch_rect = Rect {
+                                x: ch.posx,
+                                y: ch.posy,
+                                w: ch.width,
+                                h: ch.height,
+                            };
+                            push_world_rect(
+                                &mut dirty_world,
+                                expand_rect(&merge_rects(&n_rect, &ch_rect), 40.0),
+                            );
+                        }
+                    }
+                }
+            }
+            add_connections_dirty_world(
+                doc,
+                moved_ids,
+                drag_fg.is_some() && *move_subtree,
+                &mut dirty_world,
+            );
+        }
+        DragKind::ResizeNode { node_id, .. } => {
+            add_visible_node_bounds_world(doc, *node_id, false, &mut dirty_world);
+            if let Some(n) = doc.nodes.get(node_id) {
+                let n_rect = Rect {
+                    x: n.posx,
+                    y: n.posy,
+                    w: n.width,
+                    h: n.height,
+                };
+                if let Some(pid) = n.parent {
+                    if let Some(p) = doc.nodes.get(&pid) {
+                        if !p.fold {
+                            let p_rect = Rect {
+                                x: p.posx,
+                                y: p.posy,
+                                w: p.width,
+                                h: p.height,
+                            };
+                            push_world_rect(
+                                &mut dirty_world,
+                                expand_rect(&merge_rects(&p_rect, &n_rect), 40.0),
+                            );
+                        }
+                    }
+                }
+                if !n.fold {
+                    for &cid in &n.children {
+                        if let Some(ch) = doc.nodes.get(&cid) {
+                            let ch_rect = Rect {
+                                x: ch.posx,
+                                y: ch.posy,
+                                w: ch.width,
+                                h: ch.height,
+                            };
+                            push_world_rect(
+                                &mut dirty_world,
+                                expand_rect(&merge_rects(&n_rect, &ch_rect), 40.0),
+                            );
+                        }
+                    }
+                }
+            }
+            let mut only_nid = HashSet::new();
+            only_nid.insert(*node_id);
+            add_connections_dirty_world(doc, &only_nid, false, &mut dirty_world);
+        }
+    }
+
+    dirty_world.and_then(|r| world_rect_to_px(&r, doc.origin_x, doc.origin_y, eff_scale, pw, ph))
+}
+
+fn apply_move_drag_delta(
+    doc: &mut MapDocument,
+    assets: &AssetCache,
+    latex_cache: &LatexCache,
+    undo_recorded: &mut bool,
+    nid: i32,
+    sub: bool,
+    moved_ids: &HashSet<i32>,
+    drag_fg: &mut Option<CairoSurface>,
+    fg_world_x: &mut f64,
+    fg_world_y: &mut f64,
+    cached_side: &mut NodeSide,
+    dx: f64,
+    dy: f64,
+    eff_scale: f64,
+) {
+    if dx == 0.0 && dy == 0.0 {
+        return;
+    }
+    if !*undo_recorded {
+        doc.push_undo();
+        *undo_recorded = true;
+    }
+    let root_id = find_root_id(doc, nid);
+    if let Some(r) = doc.nodes.get_mut(&root_id) {
+        r.layout = LayoutKind::Manual;
+    }
+    let s = doc.scale.max(0.05);
+    let wx = dx / s;
+    let wy = dy / s;
+    if sub {
+        shift_subtree(doc, nid, wx, wy);
+    } else if let Some(n) = doc.nodes.get_mut(&nid) {
+        n.posx += wx;
+        n.posy += wy;
+        if n.fold_bbox.w > 0.0 || n.fold_bbox.h > 0.0 {
+            n.fold_bbox.x += wx;
+            n.fold_bbox.y += wy;
+        }
+        if n.task_bbox.w > 0.0 || n.task_bbox.h > 0.0 {
+            n.task_bbox.x += wx;
+            n.task_bbox.y += wy;
+        }
+        if n.resizer_bbox.w > 0.0 || n.resizer_bbox.h > 0.0 {
+            n.resizer_bbox.x += wx;
+            n.resizer_bbox.y += wy;
+        }
+    }
+    *fg_world_x += wx;
+    *fg_world_y += wy;
+    if let Some(pid) = doc.nodes.get(&nid).and_then(|n| n.parent) {
+        if let (Some(n), Some(p)) = (doc.nodes.get(&nid), doc.nodes.get(&pid)) {
+            let child_cx = n.posx + n.width / 2.0;
+            let parent_cx = p.posx + p.width / 2.0;
+            let new_side = if child_cx < parent_cx {
+                NodeSide::Left
+            } else {
+                NodeSide::Right
+            };
+            if let Some(nm) = doc.nodes.get_mut(&nid) {
+                if nm.side != new_side {
+                    nm.side = new_side;
+                    update_single_badge_hitbox(nm);
+                }
             }
         }
-        other => return Err(format!("Unknown drag kind: {other}")),
-    };
+    }
+    doc.dirty = true;
+    doc.scene_version = doc.scene_version.wrapping_add(1);
+
+    let cur_side = doc.nodes.get(&nid).map(|n| n.side).unwrap_or(*cached_side);
+    if drag_fg.is_some() && cur_side != *cached_side {
+        *cached_side = cur_side;
+        let (new_fg, nx, ny, _) =
+            build_drag_fg(doc, assets, latex_cache, nid, sub, moved_ids, eff_scale);
+        *drag_fg = new_fg;
+        *fg_world_x = nx;
+        *fg_world_y = ny;
+    }
+}
+
+fn apply_resize_drag_width(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    undo_recorded: &mut bool,
+    nid: i32,
+    width: f64,
+) {
+    let new_outer = width.clamp(68.0, 1800.0);
+    if !doc.nodes.contains_key(&nid) {
+        return;
+    }
+    if !*undo_recorded {
+        doc.push_undo();
+        *undo_recorded = true;
+    }
+    let pad = doc
+        .nodes
+        .get(&nid)
+        .map(|n| n.style.nodepadding.max(4.0))
+        .unwrap_or(6.0);
+    let inner_w = (new_outer - 2.0 * pad).max(48.0);
+    if let Some(n) = doc.nodes.get_mut(&nid) {
+        n.maxwidth = inner_w;
+        n.style.nodewidth = inner_w;
+        n.custom_width = Some(inner_w);
+        if let Some(ref mut img) = n.image {
+            img.size = inner_w;
+        }
+    }
+    measure_single_node(doc, nid, assets, latex_cache, false);
+    if let Some(n) = doc.nodes.get_mut(&nid) {
+        update_single_badge_hitbox(n);
+    }
+    doc.dirty = true;
+    doc.scene_version = doc.scene_version.wrapping_add(1);
+}
+
+fn composite_drag_foreground(
+    vp: &CairoSurface,
+    doc: &MapDocument,
+    assets: &AssetCache,
+    latex_cache: &LatexCache,
+    kind: &DragKind,
+    eff_scale: f64,
+    rw: i32,
+    rh: i32,
+    clip_px: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
+    let cr = CairoContext::new(vp)?;
+    if let Some((cx, cy, cw, ch)) = clip_px {
+        cr.save();
+        cr.rectangle(cx as f64, cy as f64, cw as f64, ch as f64);
+        cr.clip();
+    }
+    match kind {
+        DragKind::Pan => {}
+        DragKind::MoveNode {
+            node_id,
+            move_subtree,
+            moved_ids,
+            static_bg,
+            drag_fg,
+            fg_world_x,
+            fg_world_y,
+            ..
+        } => {
+            let nid = *node_id;
+            let sub = *move_subtree;
+            cr.set_operator_source();
+            cr.set_source_surface(static_bg, 0.0, 0.0);
+            cr.paint();
+            cr.set_operator_over();
+
+            cr.save();
+            cr.scale(eff_scale, eff_scale);
+            cr.translate(-doc.origin_x, -doc.origin_y);
+            let view_world = Rect {
+                x: doc.origin_x - 32.0 / eff_scale,
+                y: doc.origin_y - 32.0 / eff_scale,
+                w: (rw as f64 + 64.0) / eff_scale,
+                h: (rh as f64 + 64.0) / eff_scale,
+            };
+            draw_connections_for_nodes(
+                &cr,
+                doc,
+                latex_cache,
+                moved_ids,
+                drag_fg.is_some() && sub,
+                Some(&view_world),
+            );
+            if let Some(n) = doc.nodes.get(&nid) {
+                if let Some(pid) = n.parent {
+                    if let Some(p) = doc.nodes.get(&pid) {
+                        if !p.fold {
+                            draw_branch_link(&cr, doc, p, n);
+                        }
+                    }
+                }
+                if !sub && !n.fold {
+                    for &cid in &n.children {
+                        if let Some(ch) = doc.nodes.get(&cid) {
+                            draw_branch_link(&cr, doc, n, ch);
+                        }
+                    }
+                }
+            }
+            if drag_fg.is_none() {
+                if sub {
+                    draw_node_recursive(
+                        &cr,
+                        doc,
+                        nid,
+                        assets,
+                        latex_cache,
+                        Some(&view_world),
+                        None,
+                    );
+                } else {
+                    draw_single_node_only(&cr, doc, nid, assets, latex_cache);
+                }
+            }
+            cr.restore();
+
+            if let Some(ref fg) = drag_fg {
+                let fg_px_x = ((*fg_world_x - doc.origin_x) * eff_scale).round();
+                let fg_px_y = ((*fg_world_y - doc.origin_y) * eff_scale).round();
+                cr.set_source_surface(fg, fg_px_x, fg_px_y);
+                cr.paint();
+            }
+        }
+        DragKind::ResizeNode {
+            node_id, static_bg, ..
+        } => {
+            let nid = *node_id;
+            cr.set_operator_source();
+            cr.set_source_surface(static_bg, 0.0, 0.0);
+            cr.paint();
+            cr.set_operator_over();
+
+            cr.save();
+            cr.scale(eff_scale, eff_scale);
+            cr.translate(-doc.origin_x, -doc.origin_y);
+            let view_world = Rect {
+                x: doc.origin_x - 32.0 / eff_scale,
+                y: doc.origin_y - 32.0 / eff_scale,
+                w: (rw as f64 + 64.0) / eff_scale,
+                h: (rh as f64 + 64.0) / eff_scale,
+            };
+            let mut only_nid = HashSet::new();
+            only_nid.insert(nid);
+            draw_connections_for_nodes(&cr, doc, latex_cache, &only_nid, false, Some(&view_world));
+            if let Some(n) = doc.nodes.get(&nid) {
+                if let Some(pid) = n.parent {
+                    if let Some(p) = doc.nodes.get(&pid) {
+                        if !p.fold {
+                            draw_branch_link(&cr, doc, p, n);
+                        }
+                    }
+                }
+                if !n.fold {
+                    for &cid in &n.children {
+                        if let Some(ch) = doc.nodes.get(&cid) {
+                            draw_branch_link(&cr, doc, n, ch);
+                        }
+                    }
+                }
+            }
+            draw_single_node_only(&cr, doc, nid, assets, latex_cache);
+            cr.restore();
+        }
+    }
+    if clip_px.is_some() {
+        cr.restore();
+    }
+    Ok(())
+}
+
+pub fn drag_begin(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    bufs: &mut RenderBuffers,
+    kind: &str,
+    node_id: Option<i32>,
+    move_subtree: bool,
+    w: i32,
+    h: i32,
+    rw: i32,
+    rh: i32,
+) -> Result<(), String> {
+    let w = w.clamp(64, 4096);
+    let h = h.clamp(64, 4096);
+    let rw = rw.clamp(64, MAX_SURFACE_DIM);
+    let rh = rh.clamp(64, MAX_SURFACE_DIM);
+    doc.viewport_w = w;
+    doc.viewport_h = h;
+
+    prepare_document_for_render(doc, assets, latex_cache);
+    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 16.0);
+    let drag_kind = build_drag_kind(
+        doc,
+        assets,
+        latex_cache,
+        bufs,
+        kind,
+        node_id,
+        move_subtree,
+        rw,
+        rh,
+        eff_scale,
+    )?;
 
     bufs.drag_cache = Some(DragCache {
         kind: drag_kind,
@@ -1339,6 +2123,65 @@ pub fn drag_begin(
         h,
         rw,
         rh,
+        dpr: rw as f64 / w as f64,
+        tile_size: 256,
+        prev_dirty_px: None,
+        undo_recorded: false,
+    });
+    Ok(())
+}
+
+pub fn drag_begin_tiled(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    bufs: &mut RenderBuffers,
+    kind: &str,
+    node_id: Option<i32>,
+    move_subtree: bool,
+    w: i32,
+    h: i32,
+    dpr: f64,
+    tile_size: i32,
+) -> Result<(), String> {
+    let w = w.clamp(64, 4096);
+    let h = h.clamp(64, 4096);
+    let dpr = dpr.clamp(1.0, 3.0);
+    let tile_size = tile_size.clamp(64, 1024);
+    let pw = (w as f64 * dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    let actual_dpr = pw as f64 / w as f64;
+    let ph = (h as f64 * actual_dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    doc.viewport_w = w;
+    doc.viewport_h = h;
+
+    prepare_document_for_render(doc, assets, latex_cache);
+    let eff_scale = (doc.scale.clamp(0.05, 8.0) * actual_dpr).clamp(0.025, 16.0);
+    let drag_kind = build_drag_kind(
+        doc,
+        assets,
+        latex_cache,
+        bufs,
+        kind,
+        node_id,
+        move_subtree,
+        pw,
+        ph,
+        eff_scale,
+    )?;
+
+    let vp = ensure_viewport_surface(&mut bufs.viewport_surface, pw, ph)?;
+    composite_drag_foreground(vp, doc, assets, latex_cache, &drag_kind, eff_scale, pw, ph, None)?;
+    let prev_dirty_px = compute_drag_dirty_px(doc, &drag_kind, eff_scale, pw, ph);
+
+    bufs.drag_cache = Some(DragCache {
+        kind: drag_kind,
+        w,
+        h,
+        rw: pw,
+        rh: ph,
+        dpr: actual_dpr,
+        tile_size,
+        prev_dirty_px,
         undo_recorded: false,
     });
     Ok(())
@@ -1359,12 +2202,12 @@ pub fn drag_step<'a>(
 ) -> Result<&'a [u8], String> {
     let w = w.clamp(64, 4096);
     let h = h.clamp(64, 4096);
-    let rw = rw.clamp(64, 4096);
-    let rh = rh.clamp(64, 4096);
+    let rw = rw.clamp(64, MAX_SURFACE_DIM);
+    let rh = rh.clamp(64, MAX_SURFACE_DIM);
     doc.viewport_w = w;
     doc.viewport_h = h;
 
-    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 8.0);
+    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 16.0);
     let mut cache = bufs
         .drag_cache
         .take()
@@ -1425,57 +2268,22 @@ pub fn drag_step<'a>(
             } => {
                 let nid = *node_id;
                 let sub = *move_subtree;
-                if dx != 0.0 || dy != 0.0 {
-                    if !cache.undo_recorded {
-                        doc.push_undo();
-                        cache.undo_recorded = true;
-                    }
-                    let root_id = find_root_id(doc, nid);
-                    if let Some(r) = doc.nodes.get_mut(&root_id) {
-                        r.layout = LayoutKind::Manual;
-                    }
-                    let s = doc.scale.max(0.05);
-                    let wx = dx / s;
-                    let wy = dy / s;
-                    if sub {
-                        shift_subtree(doc, nid, wx, wy);
-                    } else if let Some(n) = doc.nodes.get_mut(&nid) {
-                        n.posx += wx;
-                        n.posy += wy;
-                    }
-                    *fg_world_x += wx;
-                    *fg_world_y += wy;
-                    if let Some(pid) = doc.nodes.get(&nid).and_then(|n| n.parent) {
-                        if let (Some(n), Some(p)) = (doc.nodes.get(&nid), doc.nodes.get(&pid)) {
-                            let child_cx = n.posx + n.width / 2.0;
-                            let parent_cx = p.posx + p.width / 2.0;
-                            let new_side = if child_cx < parent_cx {
-                                NodeSide::Left
-                            } else {
-                                NodeSide::Right
-                            };
-                            if let Some(nm) = doc.nodes.get_mut(&nid) {
-                                if nm.side != new_side {
-                                    nm.side = new_side;
-                                    update_single_badge_hitbox(nm);
-                                }
-                            }
-                        }
-                    }
-                    doc.dirty = true;
-                    doc.scene_version = doc.scene_version.wrapping_add(1);
-
-                    let cur_side = doc.nodes.get(&nid).map(|n| n.side).unwrap_or(*cached_side);
-                    if drag_fg.is_some() && cur_side != *cached_side {
-                        *cached_side = cur_side;
-                        let (new_fg, nx, ny, _) =
-                            build_drag_fg(doc, assets, latex_cache, nid, sub, moved_ids, eff_scale);
-                        *drag_fg = new_fg;
-                        *fg_world_x = nx;
-                        *fg_world_y = ny;
-                    }
-                }
-
+                apply_move_drag_delta(
+                    doc,
+                    assets,
+                    latex_cache,
+                    &mut cache.undo_recorded,
+                    nid,
+                    sub,
+                    moved_ids,
+                    drag_fg,
+                    fg_world_x,
+                    fg_world_y,
+                    cached_side,
+                    dx,
+                    dy,
+                    eff_scale,
+                );
                 if static_bg.width != rw || static_bg.height != rh {
                     *static_bg = CairoSurface::new_argb32(rw, rh)?;
                     paint_scene_to_surface(
@@ -1489,70 +2297,8 @@ pub fn drag_step<'a>(
                         Some(moved_ids),
                     )?;
                 }
-
                 let vp = ensure_viewport_surface(&mut bufs.viewport_surface, rw, rh)?;
-                let cr = CairoContext::new(vp)?;
-                cr.set_operator_source();
-                cr.set_source_surface(static_bg, 0.0, 0.0);
-                cr.paint();
-                cr.set_operator_over();
-
-                cr.save();
-                cr.scale(eff_scale, eff_scale);
-                cr.translate(-doc.origin_x, -doc.origin_y);
-                let view_world = Rect {
-                    x: doc.origin_x - 32.0 / eff_scale,
-                    y: doc.origin_y - 32.0 / eff_scale,
-                    w: (rw as f64 + 64.0) / eff_scale,
-                    h: (rh as f64 + 64.0) / eff_scale,
-                };
-                draw_connections_for_nodes(
-                    &cr,
-                    doc,
-                    latex_cache,
-                    moved_ids,
-                    drag_fg.is_some() && sub,
-                    Some(&view_world),
-                );
-                if let Some(n) = doc.nodes.get(&nid) {
-                    if let Some(pid) = n.parent {
-                        if let Some(p) = doc.nodes.get(&pid) {
-                            if !p.fold {
-                                draw_branch_link(&cr, doc, p, n);
-                            }
-                        }
-                    }
-                    if !sub && !n.fold {
-                        for &cid in &n.children {
-                            if let Some(ch) = doc.nodes.get(&cid) {
-                                draw_branch_link(&cr, doc, n, ch);
-                            }
-                        }
-                    }
-                }
-                if drag_fg.is_none() {
-                    if sub {
-                        draw_node_recursive(
-                            &cr,
-                            doc,
-                            nid,
-                            assets,
-                            latex_cache,
-                            Some(&view_world),
-                            None,
-                        );
-                    } else {
-                        draw_single_node_only(&cr, doc, nid, assets, latex_cache);
-                    }
-                }
-                cr.restore();
-
-                if let Some(ref fg) = drag_fg {
-                    let fg_px_x = (*fg_world_x - doc.origin_x) * eff_scale;
-                    let fg_px_y = (*fg_world_y - doc.origin_y) * eff_scale;
-                    cr.set_source_surface(fg, fg_px_x, fg_px_y);
-                    cr.paint();
-                }
+                composite_drag_foreground(vp, doc, assets, latex_cache, &cache.kind, eff_scale, rw, rh, None)?;
             }
             DragKind::ResizeNode {
                 node_id,
@@ -1560,34 +2306,14 @@ pub fn drag_step<'a>(
                 needs_final_relayout: _,
             } => {
                 let nid = *node_id;
-                let new_outer = width.clamp(68.0, 1800.0);
-                if doc.nodes.contains_key(&nid) {
-                    if !cache.undo_recorded {
-                        doc.push_undo();
-                        cache.undo_recorded = true;
-                    }
-                    let pad = doc
-                        .nodes
-                        .get(&nid)
-                        .map(|n| n.style.nodepadding.max(4.0))
-                        .unwrap_or(6.0);
-                    let inner_w = (new_outer - 2.0 * pad).max(48.0);
-                    if let Some(n) = doc.nodes.get_mut(&nid) {
-                        n.maxwidth = inner_w;
-                        n.style.nodewidth = inner_w;
-                        n.custom_width = Some(inner_w);
-                        if let Some(ref mut img) = n.image {
-                            img.size = inner_w;
-                        }
-                    }
-                    measure_single_node(doc, nid, assets, latex_cache, false);
-                    if let Some(n) = doc.nodes.get_mut(&nid) {
-                        update_single_badge_hitbox(n);
-                    }
-                    doc.dirty = true;
-                    doc.scene_version = doc.scene_version.wrapping_add(1);
-                }
-
+                apply_resize_drag_width(
+                    doc,
+                    assets,
+                    latex_cache,
+                    &mut cache.undo_recorded,
+                    nid,
+                    width,
+                );
                 if static_bg.width != rw || static_bg.height != rh {
                     let mut skip = HashSet::new();
                     skip.insert(nid);
@@ -1603,53 +2329,206 @@ pub fn drag_step<'a>(
                         Some(&skip),
                     )?;
                 }
-
                 let vp = ensure_viewport_surface(&mut bufs.viewport_surface, rw, rh)?;
-                let cr = CairoContext::new(vp)?;
-                cr.set_operator_source();
-                cr.set_source_surface(static_bg, 0.0, 0.0);
-                cr.paint();
-                cr.set_operator_over();
-
-                cr.save();
-                cr.scale(eff_scale, eff_scale);
-                cr.translate(-doc.origin_x, -doc.origin_y);
-                let view_world = Rect {
-                    x: doc.origin_x - 32.0 / eff_scale,
-                    y: doc.origin_y - 32.0 / eff_scale,
-                    w: (rw as f64 + 64.0) / eff_scale,
-                    h: (rh as f64 + 64.0) / eff_scale,
-                };
-                let mut only_nid = HashSet::new();
-                only_nid.insert(nid);
-                draw_connections_for_nodes(&cr, doc, latex_cache, &only_nid, false, Some(&view_world));
-                if let Some(n) = doc.nodes.get(&nid) {
-                    if let Some(pid) = n.parent {
-                        if let Some(p) = doc.nodes.get(&pid) {
-                            if !p.fold {
-                                draw_branch_link(&cr, doc, p, n);
-                            }
-                        }
-                    }
-                    if !n.fold {
-                        for &cid in &n.children {
-                            if let Some(ch) = doc.nodes.get(&cid) {
-                                draw_branch_link(&cr, doc, n, ch);
-                            }
-                        }
-                    }
-                }
-                draw_single_node_only(&cr, doc, nid, assets, latex_cache);
-                cr.restore();
+                composite_drag_foreground(vp, doc, assets, latex_cache, &cache.kind, eff_scale, rw, rh, None)?;
             }
         }
         let vp = ensure_viewport_surface(&mut bufs.viewport_surface, rw, rh)?;
-        vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)
+        vp.write_to_png_fast_reused_into(
+            &mut bufs.png_raw_scratch,
+            &mut bufs.png_idat_scratch,
+            &mut bufs.png_out_buf,
+        )
     })();
 
     bufs.drag_cache = Some(cache);
     res?;
     Ok(&bufs.png_out_buf)
+}
+
+pub fn drag_step_tiles(
+    doc: &mut MapDocument,
+    assets: &mut AssetCache,
+    latex_cache: &LatexCache,
+    bufs: &mut RenderBuffers,
+    dx: f64,
+    dy: f64,
+    width: f64,
+    w: i32,
+    h: i32,
+    dpr: f64,
+    tile_size: i32,
+) -> Result<Vec<(i32, i32, Vec<u8>)>, String> {
+    let w = w.clamp(64, 4096);
+    let h = h.clamp(64, 4096);
+    let dpr = dpr.clamp(1.0, 3.0);
+    let tile_size = tile_size.clamp(64, 1024);
+    let pw = (w as f64 * dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    let actual_dpr = pw as f64 / w as f64;
+    let ph = (h as f64 * actual_dpr).round().clamp(64.0, MAX_SURFACE_DIM as f64) as i32;
+    doc.viewport_w = w;
+    doc.viewport_h = h;
+
+    let eff_scale = (doc.scale.clamp(0.05, 8.0) * actual_dpr).clamp(0.025, 16.0);
+    let mut cache = bufs
+        .drag_cache
+        .take()
+        .ok_or_else(|| "No active drag session".to_string())?;
+    let size_changed = cache.rw != pw || cache.rh != ph;
+    cache.w = w;
+    cache.h = h;
+    cache.rw = pw;
+    cache.rh = ph;
+    cache.dpr = actual_dpr;
+    cache.tile_size = tile_size;
+
+    let res: Result<Vec<(i32, i32, Vec<u8>)>, String> = (|| {
+        match &mut cache.kind {
+            DragKind::Pan => {
+                return Err("drag_step_tiles only supports move and resize drags".to_string());
+            }
+            DragKind::MoveNode {
+                node_id,
+                move_subtree,
+                moved_ids,
+                static_bg,
+                drag_fg,
+                fg_world_x,
+                fg_world_y,
+                fg_pad_world: _,
+                cached_side,
+            } => {
+                let nid = *node_id;
+                let sub = *move_subtree;
+                apply_move_drag_delta(
+                    doc,
+                    assets,
+                    latex_cache,
+                    &mut cache.undo_recorded,
+                    nid,
+                    sub,
+                    moved_ids,
+                    drag_fg,
+                    fg_world_x,
+                    fg_world_y,
+                    cached_side,
+                    dx,
+                    dy,
+                    eff_scale,
+                );
+                if static_bg.width != pw || static_bg.height != ph {
+                    *static_bg = CairoSurface::new_argb32(pw, ph)?;
+                    paint_scene_to_surface(
+                        static_bg,
+                        doc,
+                        assets,
+                        latex_cache,
+                        doc.origin_x,
+                        doc.origin_y,
+                        eff_scale,
+                        Some(moved_ids),
+                    )?;
+                }
+            }
+            DragKind::ResizeNode {
+                node_id,
+                static_bg,
+                needs_final_relayout: _,
+            } => {
+                let nid = *node_id;
+                apply_resize_drag_width(
+                    doc,
+                    assets,
+                    latex_cache,
+                    &mut cache.undo_recorded,
+                    nid,
+                    width,
+                );
+                if static_bg.width != pw || static_bg.height != ph {
+                    let mut skip = HashSet::new();
+                    skip.insert(nid);
+                    *static_bg = CairoSurface::new_argb32(pw, ph)?;
+                    paint_scene_to_surface(
+                        static_bg,
+                        doc,
+                        assets,
+                        latex_cache,
+                        doc.origin_x,
+                        doc.origin_y,
+                        eff_scale,
+                        Some(&skip),
+                    )?;
+                }
+            }
+        }
+
+        let curr_dirty_px = compute_drag_dirty_px(doc, &cache.kind, eff_scale, pw, ph);
+        let dirty_union = if size_changed {
+            Some((0, 0, pw, ph))
+        } else {
+            merge_px_rects(cache.prev_dirty_px, curr_dirty_px)
+        };
+        cache.prev_dirty_px = curr_dirty_px;
+
+        let Some((ux, uy, uw, uh)) = dirty_union else {
+            return Ok(Vec::new());
+        };
+
+        let vp = ensure_viewport_surface(&mut bufs.viewport_surface, pw, ph)?;
+        composite_drag_foreground(
+            vp,
+            doc,
+            assets,
+            latex_cache,
+            &cache.kind,
+            eff_scale,
+            pw,
+            ph,
+            if size_changed { None } else { Some((ux, uy, uw, uh)) },
+        )?;
+
+        let cols = (w + tile_size - 1) / tile_size;
+        let rows = (h + tile_size - 1) / tile_size;
+        let mut tiles = Vec::new();
+        for r in 0..rows {
+            let ty0 = r * tile_size;
+            let ty1 = ((r + 1) * tile_size).min(h);
+            let py0 = (ty0 as f64 * actual_dpr).round() as i32;
+            let py1 = if r + 1 == rows {
+                ph
+            } else {
+                (ty1 as f64 * actual_dpr).round() as i32
+            };
+            let rh_t = (py1 - py0).max(1);
+            for c in 0..cols {
+                let tx0 = c * tile_size;
+                let tx1 = ((c + 1) * tile_size).min(w);
+                let px0 = (tx0 as f64 * actual_dpr).round() as i32;
+                let px1 = if c + 1 == cols {
+                    pw
+                } else {
+                    (tx1 as f64 * actual_dpr).round() as i32
+                };
+                let rw_t = (px1 - px0).max(1);
+                if px_rects_intersect(px0, py0, rw_t, rh_t, ux, uy, uw, uh) {
+                    vp.write_rect_to_png_stored_into(
+                        px0,
+                        py0,
+                        rw_t,
+                        rh_t,
+                        &mut bufs.png_raw_scratch,
+                        &mut bufs.png_idat_scratch,
+                        &mut bufs.png_out_buf,
+                    )?;
+                    tiles.push((c, r, bufs.png_out_buf.clone()));
+                }
+            }
+        }
+        Ok(tiles)
+    })();
+
+    bufs.drag_cache = Some(cache);
+    res
 }
 
 pub fn drag_end(
@@ -1754,7 +2633,11 @@ pub fn pan_fast<'a>(
     bufs.last_scene_version = doc.scene_version;
 
     let vp = ensure_viewport_surface(&mut bufs.viewport_surface, rw, rh)?;
-    vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)?;
+    vp.write_to_png_fast_reused_into(
+        &mut bufs.png_raw_scratch,
+        &mut bufs.png_idat_scratch,
+        &mut bufs.png_out_buf,
+    )?;
     Ok(&bufs.png_out_buf)
 }
 
@@ -1773,8 +2656,8 @@ pub fn zoom_fast<'a>(
 ) -> Result<&'a [u8], String> {
     let w = w.clamp(64, 4096);
     let h = h.clamp(64, 4096);
-    let rw = rw.clamp(64, 4096);
-    let rh = rh.clamp(64, 4096);
+    let rw = rw.clamp(64, MAX_SURFACE_DIM);
+    let rh = rh.clamp(64, MAX_SURFACE_DIM);
     doc.viewport_w = w;
     doc.viewport_h = h;
 
@@ -1795,7 +2678,7 @@ pub fn zoom_fast<'a>(
     doc.origin_y = wy - ay / new_scale;
     doc.scene_version = doc.scene_version.wrapping_add(1);
 
-    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 8.0);
+    let eff_scale = (doc.scale.clamp(0.05, 8.0) * (rw as f64 / w as f64)).clamp(0.025, 16.0);
     let vp = ensure_viewport_surface(&mut bufs.viewport_surface, rw, rh)?;
     paint_scene_to_surface(
         vp,
@@ -1813,7 +2696,11 @@ pub fn zoom_fast<'a>(
     bufs.last_scale = doc.scale.clamp(0.05, 8.0);
     bufs.last_scene_version = doc.scene_version;
 
-    vp.write_to_png_fast_into(&mut bufs.png_raw_scratch, &mut bufs.png_out_buf)?;
+    vp.write_to_png_fast_reused_into(
+        &mut bufs.png_raw_scratch,
+        &mut bufs.png_idat_scratch,
+        &mut bufs.png_out_buf,
+    )?;
     Ok(&bufs.png_out_buf)
 }
 

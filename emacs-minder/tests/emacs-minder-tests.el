@@ -266,10 +266,11 @@
   (should (fboundp 'emacs-minder-core-drag-begin))
   (should (fboundp 'emacs-minder-core-drag-step))
   (should (fboundp 'emacs-minder-core-drag-end))
-  (pcase-let ((`(,rw ,rh ,dscale) (emacs-minder--drag-dimensions 1920 1080)))
-    (should (< rw 1920))
-    (should (< rh 1080))
-    (should (> dscale 1.0)))
+  (let ((emacs-minder-drag-render-scale 'auto))
+    (pcase-let ((`(,rw ,rh ,dscale) (emacs-minder--drag-dimensions 1920 1080)))
+      (should (< rw 1920))
+      (should (< rh 1080))
+      (should (> dscale 1.0))))
   (with-temp-buffer
     (setq emacs-minder--handle (emacs-minder-core-new "Drag Core"))
     (emacs-minder--cmd '((op . "add_child") (text . "Long draggable child box for smooth testing")))
@@ -325,12 +326,15 @@
             (should (string-prefix-p "\x89PNG\r\n\x1a\n" p-zoom)))
           (let ((st2 (emacs-minder--parse-json (emacs-minder-core-state-json emacs-minder--handle))))
             (should (> (alist-get 'scale st2) sc0)))
-          ;; Eased scroll tick decrements remaining delta and updates display image
+          ;; Eased scroll tick decrements remaining delta and updates display image or slice
           (setq emacs-minder--scroll-rem-x 0.0
                 emacs-minder--scroll-rem-y 60.0)
           (emacs-minder--scroll-tick (current-buffer))
           (should (< emacs-minder--scroll-rem-y 60.0))
-          (should (eq (car-safe (get-text-property (point-min) 'display)) 'image)))
+          (let ((disp (get-text-property (point-min) 'display)))
+            (should (or (eq (car-safe disp) 'image)
+                        (and (eq (car-safe (car-safe disp)) 'slice)
+                             (eq (car-safe (cadr disp)) 'image))))))
       (emacs-minder--cancel-smooth-timers))))
 
 (ert-deftest emacs-minder-test-formula-ocr-paste ()
@@ -467,6 +471,70 @@
         (dolist (f created-imgs)
           (ignore-errors (delete-file f)))
         (delete-directory tmp-dir t)))))
+
+(ert-deftest emacs-minder-test-crisp-sliced-pan-and-tiled-drag ()
+  "Crisp sliced panning, tiled dirty-region drag, and module lookup order work cleanly."
+  (emacs-minder-ensure-module)
+  (should (fboundp 'emacs-minder-core-render-pan-surface))
+  (should (fboundp 'emacs-minder-core-pan-offset))
+  (should (fboundp 'emacs-minder-core-drag-begin-tiled))
+  (should (fboundp 'emacs-minder-core-drag-step-tiles))
+  ;; Local target/release takes precedence over installed module paths
+  (let* ((tmp (make-temp-file "minder-mod-order-" t))
+         (lisp-dir (expand-file-name "lisp" tmp))
+         (rel-dir (expand-file-name "target/release" tmp))
+         (rel-so (expand-file-name "libemacs_minder.so" rel-dir)))
+    (unwind-protect
+        (progn
+          (make-directory lisp-dir t)
+          (make-directory rel-dir t)
+          (with-temp-file rel-so (insert "dummy"))
+          (let ((emacs-minder-module-path nil)
+                (default-directory (file-name-as-directory lisp-dir))
+                (load-file-name (expand-file-name "emacs-minder.el" lisp-dir)))
+            (should (equal (emacs-minder--find-module) rel-so))))
+      (delete-directory tmp t)))
+  (with-temp-buffer
+    (setq emacs-minder--handle (emacs-minder-core-new "Crisp Drag Test"))
+    (emacs-minder--cmd '((op . "add_child") (text . "Node Crisp")))
+    (emacs-minder--cmd '((op . "zoom_reset")))
+    (let* ((st0 emacs-minder--state)
+           (sel0 (alist-get 'selected st0))
+           (cid (alist-get 'id sel0))
+           (orig-x (alist-get 'posx sel0)))
+      ;; 1. Sliced pan reuses cached pan surface within overscan margin
+      (let ((res (emacs-minder-core-render-pan-surface emacs-minder--handle 1024 768 1.0)))
+        (should (string-prefix-p "\x89PNG\r\n\x1a\n" (aref res 0)))
+        (should (> (aref res 1) 1024))
+        (should (> (aref res 2) 768)))
+      (let ((off1 (emacs-minder-core-pan-offset emacs-minder--handle 25.0 -15.0))
+            (off2 (emacs-minder-core-pan-offset emacs-minder--handle 10.0 5.0)))
+        (should (vectorp off1))
+        (should (vectorp off2))
+        (should (= (- (aref off2 0) (aref off1 0)) 10))
+        (should (= (- (aref off2 1) (aref off1 1)) 5)))
+      (emacs-minder--pan-sliced 12.0 8.0 1024 768 1.0)
+      (let ((disp (get-text-property (point-min) 'display)))
+        (should (eq (car-safe (car-safe disp)) 'slice))
+        (should (eq (car-safe (cadr disp)) 'image)))
+      ;; 2. Tiled drag updates only dirty tile subset and cleanly restores single mode
+      (should (emacs-minder-core-drag-begin-tiled
+               emacs-minder--handle "move" cid t 1024 768 1.0 256))
+      (emacs-minder--enter-tiled-mode 1024 768 1.0 256)
+      (should (eq emacs-minder--canvas-mode 'tiled))
+      (should (= (length emacs-minder--tile-grid) 12)) ; 4x3 tiles for 1024x768
+      (let ((tiles (emacs-minder-core-drag-step-tiles
+                    emacs-minder--handle 30.0 20.0 0.0 1024 768 1.0 256)))
+        (should (vectorp tiles))
+        (should (> (length tiles) 0))
+        (should (< (length tiles) 12))
+        (emacs-minder--apply-dirty-tiles tiles))
+      (let ((st1 (emacs-minder--parse-json (emacs-minder-core-drag-end emacs-minder--handle))))
+        (should (< (abs (- (alist-get 'posx (alist-get 'selected st1)) (+ orig-x 30.0))) 1e-6)))
+      (emacs-minder--render t)
+      (should (eq emacs-minder--canvas-mode 'single))
+      (should (= (buffer-size) 1))
+      (should (null emacs-minder--tile-grid)))))
 
 (provide 'emacs-minder-tests)
 ;;; emacs-minder-tests.el ends here

@@ -607,6 +607,7 @@ pub enum SourceFormat {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DocumentSnapshot {
     pub theme_name: String,
+    pub theme: ThemePalette,
     pub global_style: NodeStyle,
     pub level_styles: Vec<NodeStyle>,
     pub root_ids: Vec<i32>,
@@ -638,6 +639,8 @@ pub struct MapDocument {
     pub images: BTreeMap<i32, ImageAsset>,
     pub tags: Vec<(String, Option<String>)>,
     pub braindump: Vec<String>,
+    pub raw_stickers_xml: Option<String>,
+    pub raw_nodelinks_xml: Option<String>,
     pub selected_node: Option<i32>,
     pub selected_connection: Option<usize>,
     pub search_matches: Vec<i32>,
@@ -693,6 +696,8 @@ impl MapDocument {
             images: BTreeMap::new(),
             tags: Vec::new(),
             braindump: Vec::new(),
+            raw_stickers_xml: None,
+            raw_nodelinks_xml: None,
             selected_node: Some(0),
             selected_connection: None,
             search_matches: Vec::new(),
@@ -731,9 +736,10 @@ impl MapDocument {
         c
     }
 
-    pub fn push_undo(&mut self) {
-        let snap = DocumentSnapshot {
+    fn snapshot(&self) -> DocumentSnapshot {
+        DocumentSnapshot {
             theme_name: self.theme_name.clone(),
+            theme: self.theme.clone(),
             global_style: self.global_style.clone(),
             level_styles: self.level_styles.clone(),
             root_ids: self.root_ids.clone(),
@@ -744,7 +750,11 @@ impl MapDocument {
             selected_node: self.selected_node,
             next_id: self.next_id,
             color_index: self.color_index,
-        };
+        }
+    }
+
+    pub fn push_undo(&mut self) {
+        let snap = self.snapshot();
         self.undo_stack.push(snap);
         if self.undo_stack.len() > 100 {
             self.undo_stack.remove(0);
@@ -753,8 +763,10 @@ impl MapDocument {
     }
 
     fn apply_snapshot(&mut self, snap: DocumentSnapshot) {
+        if !(self.theme_name == "emacs_dynamic" && snap.theme_name == "emacs_dynamic") {
+            self.theme = snap.theme;
+        }
         self.theme_name = snap.theme_name;
-        self.theme = ThemePalette::by_name(&self.theme_name);
         self.global_style = snap.global_style;
         self.level_styles = snap.level_styles;
         self.root_ids = snap.root_ids;
@@ -774,19 +786,7 @@ impl MapDocument {
 
     pub fn undo(&mut self) -> bool {
         if let Some(prev) = self.undo_stack.pop() {
-            let cur = DocumentSnapshot {
-                theme_name: self.theme_name.clone(),
-                global_style: self.global_style.clone(),
-                level_styles: self.level_styles.clone(),
-                root_ids: self.root_ids.clone(),
-                nodes: self.nodes.clone(),
-                connections: self.connections.clone(),
-                groups: self.groups.clone(),
-                tags: self.tags.clone(),
-                selected_node: self.selected_node,
-                next_id: self.next_id,
-                color_index: self.color_index,
-            };
+            let cur = self.snapshot();
             self.redo_stack.push(cur);
             self.apply_snapshot(prev);
             true
@@ -797,19 +797,7 @@ impl MapDocument {
 
     pub fn redo(&mut self) -> bool {
         if let Some(next) = self.redo_stack.pop() {
-            let cur = DocumentSnapshot {
-                theme_name: self.theme_name.clone(),
-                global_style: self.global_style.clone(),
-                level_styles: self.level_styles.clone(),
-                root_ids: self.root_ids.clone(),
-                nodes: self.nodes.clone(),
-                connections: self.connections.clone(),
-                groups: self.groups.clone(),
-                tags: self.tags.clone(),
-                selected_node: self.selected_node,
-                next_id: self.next_id,
-                color_index: self.color_index,
-            };
+            let cur = self.snapshot();
             self.undo_stack.push(cur);
             self.apply_snapshot(next);
             true
@@ -984,6 +972,7 @@ pub struct DocumentStateJson {
     pub origin_y: f64,
     pub viewport_w: i32,
     pub viewport_h: i32,
+    pub scene_version: u64,
     pub node_count: usize,
     pub connection_count: usize,
     pub selected_node: Option<i32>,
@@ -1053,6 +1042,7 @@ impl MapDocument {
             origin_y: self.origin_y,
             viewport_w: self.viewport_w,
             viewport_h: self.viewport_h,
+            scene_version: self.scene_version,
             node_count: self.nodes.len(),
             connection_count: self.connections.len(),
             selected_node: self.selected_node,

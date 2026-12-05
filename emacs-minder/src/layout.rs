@@ -871,10 +871,21 @@ pub fn relayout_document(
     doc.needs_measure = false;
 }
 
+fn shift_rect(r: &mut Rect, dx: f64, dy: f64) {
+    if r.w > 0.0 || r.h > 0.0 {
+        r.x += dx;
+        r.y += dy;
+    }
+}
+
 pub fn shift_subtree(doc: &mut MapDocument, id: i32, dx: f64, dy: f64) {
     let children = if let Some(n) = doc.nodes.get_mut(&id) {
         n.posx += dx;
         n.posy += dy;
+        shift_rect(&mut n.tree_bbox, dx, dy);
+        shift_rect(&mut n.fold_bbox, dx, dy);
+        shift_rect(&mut n.task_bbox, dx, dy);
+        shift_rect(&mut n.resizer_bbox, dx, dy);
         n.children.clone()
     } else {
         return;
@@ -990,6 +1001,13 @@ pub fn hit_test(doc: &MapDocument, screen_x: f64, screen_y: f64) -> HitResult {
 
     fn search(doc: &MapDocument, id: i32, wx: f64, wy: f64) -> Option<HitResult> {
         let n = doc.nodes.get(&id)?;
+        if !n.fold {
+            for &cid in n.children.iter().rev() {
+                if let Some(hit) = search(doc, cid, wx, wy) {
+                    return Some(hit);
+                }
+            }
+        }
         if !n.children.is_empty() && n.fold_bbox.contains(wx, wy) {
             return Some(HitResult {
                 kind: "fold",
@@ -1014,17 +1032,10 @@ pub fn hit_test(doc: &MapDocument, screen_x: f64, screen_y: f64) -> HitResult {
                 node_id: Some(id),
             });
         }
-        if !n.fold {
-            for &cid in &n.children {
-                if let Some(hit) = search(doc, cid, wx, wy) {
-                    return Some(hit);
-                }
-            }
-        }
         None
     }
 
-    for &rid in &doc.root_ids {
+    for &rid in doc.root_ids.iter().rev() {
         if let Some(hit) = search(doc, rid, wx, wy) {
             return hit;
         }

@@ -5,7 +5,10 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::io::Write;
 use std::os::raw::{c_char, c_int, c_uint, c_void};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex, OnceLock,
+};
 
 pub const CAIRO_FORMAT_ARGB32: c_int = 0;
 pub const CAIRO_STATUS_SUCCESS: c_int = 0;
@@ -375,6 +378,14 @@ impl CairoSurface {
         self.raw
     }
 
+    #[cfg(test)]
+    pub fn argb_pixel(&self, x: i32, y: i32) -> u32 {
+        unsafe { cairo_surface_flush(self.raw) };
+        let ptr = unsafe { cairo_image_surface_get_data(self.raw) };
+        let stride = unsafe { cairo_image_surface_get_stride(self.raw) } as isize;
+        unsafe { *(ptr.offset(y as isize * stride) as *const u32).offset(x as isize) }
+    }
+
     pub fn write_to_png(&self) -> Result<Vec<u8>, String> {
         unsafe extern "C" fn write_cb(
             closure: *mut c_void,
@@ -402,15 +413,22 @@ impl CairoSurface {
         Ok(buf)
     }
 
-    /// Fast RGBA8 PNG encoder using zlib level 1 + filter type 0 and reusable buffers.
-    pub fn write_to_png_fast_into(
+    fn extract_rgba_scanlines_into(
         &self,
+        rx: i32,
+        ry: i32,
+        rw: i32,
+        rh: i32,
         raw_scratch: &mut Vec<u8>,
-        out: &mut Vec<u8>,
-    ) -> Result<(), String> {
+    ) -> Result<(usize, usize, usize), String> {
         unsafe { cairo_surface_flush(self.raw) };
-        let w = self.width.max(1) as usize;
-        let h = self.height.max(1) as usize;
+        let sw = self.width.max(1);
+        let sh = self.height.max(1);
+        let x0 = rx.clamp(0, sw - 1) as usize;
+        let y0 = ry.clamp(0, sh - 1) as usize;
+        let w = rw.clamp(1, sw - x0 as i32) as usize;
+        let h = rh.clamp(1, sh - y0 as i32) as usize;
+
         let src_ptr = unsafe { cairo_image_surface_get_data(self.raw) };
         let stride = unsafe { cairo_image_surface_get_stride(self.raw) } as usize;
         if src_ptr.is_null() {
@@ -419,13 +437,14 @@ impl CairoSurface {
 
         let row_bytes = 1 + w * 4;
         let total_raw = h * row_bytes;
-        if raw_scratch.len() != total_raw {
+        if raw_scratch.len() < total_raw {
             raw_scratch.resize(total_raw, 0);
         }
 
         for y in 0..h {
             let src_row = unsafe {
-                std::slice::from_raw_parts(src_ptr.add(y * stride) as *const u32, w)
+                let row_ptr = src_ptr.add((y0 + y) * stride) as *const u32;
+                std::slice::from_raw_parts(row_ptr.add(x0), w)
             };
             let row = &mut raw_scratch[y * row_bytes..(y + 1) * row_bytes];
             row[0] = 0; // filter None
@@ -448,50 +467,71 @@ impl CairoSurface {
                 }
             }
         }
+        Ok((w, h, total_raw))
+    }
 
-        let mut encoder =
-            ZlibEncoder::new(Vec::with_capacity((total_raw / 32).max(16 * 1024)), Compression::fast());
-        encoder
-            .write_all(&raw_scratch[..total_raw])
-            .map_err(|e| format!("png zlib write: {e}"))?;
-        let idat = encoder
-            .finish()
-            .map_err(|e| format!("png zlib finish: {e}"))?;
-
-        out.clear();
-        out.reserve(64 + idat.len());
-        out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-
-        let mut ihdr = [0u8; 13];
-        ihdr[0..4].copy_from_slice(&(w as u32).to_be_bytes());
-        ihdr[4..8].copy_from_slice(&(h as u32).to_be_bytes());
-        ihdr[8] = 8; // bit depth
-        ihdr[9] = 6; // RGBA
-        ihdr[10] = 0;
-        ihdr[11] = 0;
-        ihdr[12] = 0;
-
-        fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
-            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-            out.extend_from_slice(tag);
-            out.extend_from_slice(data);
-            let mut hasher = crc32fast::Hasher::new();
-            hasher.update(tag);
-            hasher.update(data);
-            out.extend_from_slice(&hasher.finalize().to_be_bytes());
-        }
-
-        push_chunk(out, b"IHDR", &ihdr);
-        push_chunk(out, b"IDAT", &idat);
-        push_chunk(out, b"IEND", &[]);
+    /// Encode a sub-rectangle of the surface as an uncompressed stored-block RGBA8 PNG.
+    pub fn write_rect_to_png_stored_into(
+        &self,
+        rx: i32,
+        ry: i32,
+        rw: i32,
+        rh: i32,
+        raw_scratch: &mut Vec<u8>,
+        idat_scratch: &mut Vec<u8>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let (w, h, total_raw) = self.extract_rgba_scanlines_into(rx, ry, rw, rh, raw_scratch)?;
+        write_zlib_stored(&raw_scratch[..total_raw], idat_scratch);
+        encode_png_with_idat(w as u32, h as u32, idat_scratch, out);
         Ok(())
+    }
+
+    /// Fast RGBA8 PNG encoder reusing scratch and idat buffers.
+    /// Uses uncompressed zlib stored blocks for small surfaces/tiles (<= 300k px)
+    /// and zlib level 1 for large viewports.
+    pub fn write_to_png_fast_reused_into(
+        &self,
+        raw_scratch: &mut Vec<u8>,
+        idat_scratch: &mut Vec<u8>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let sw = self.width.max(1);
+        let sh = self.height.max(1);
+        let (w, h, total_raw) = self.extract_rgba_scanlines_into(0, 0, sw, sh, raw_scratch)?;
+        if w * h <= 300_000 {
+            write_zlib_stored(&raw_scratch[..total_raw], idat_scratch);
+        } else {
+            idat_scratch.clear();
+            let buf = std::mem::take(idat_scratch);
+            let mut encoder = ZlibEncoder::new(buf, Compression::fast());
+            encoder
+                .write_all(&raw_scratch[..total_raw])
+                .map_err(|e| format!("png zlib write: {e}"))?;
+            *idat_scratch = encoder
+                .finish()
+                .map_err(|e| format!("png zlib finish: {e}"))?;
+        }
+        encode_png_with_idat(w as u32, h as u32, idat_scratch, out);
+        Ok(())
+    }
+
+    /// Fast RGBA8 PNG encoder using zlib level 1 + filter type 0 and reusable buffers.
+    pub fn write_to_png_fast_into(
+        &self,
+        raw_scratch: &mut Vec<u8>,
+        out: &mut Vec<u8>,
+    ) -> Result<(), String> {
+        let mut idat_scratch = Vec::new();
+        self.write_to_png_fast_reused_into(raw_scratch, &mut idat_scratch, out)
     }
 
     /// Fast RGBA8 PNG encoder using zlib level 1 + filter type 0 for responsive interactive pans.
     pub fn write_to_png_fast(&self) -> Result<Vec<u8>, String> {
         let mut scratch = Vec::new();
+        let mut idat = Vec::new();
         let mut out = Vec::new();
-        self.write_to_png_fast_into(&mut scratch, &mut out)?;
+        self.write_to_png_fast_reused_into(&mut scratch, &mut idat, &mut out)?;
         Ok(out)
     }
 
@@ -567,6 +607,79 @@ impl CairoSurface {
         unsafe { g_object_unref(loader as *mut c_void) };
         Ok(surface)
     }
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    const MOD_ADLER: u32 = 65521;
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for chunk in data.chunks(4096) {
+        for &byte in chunk {
+            a += byte as u32;
+            b += a;
+        }
+        a %= MOD_ADLER;
+        b %= MOD_ADLER;
+    }
+    (b << 16) | a
+}
+
+fn write_zlib_stored(raw: &[u8], out: &mut Vec<u8>) {
+    out.clear();
+    let num_blocks = if raw.is_empty() {
+        1
+    } else {
+        (raw.len() + 65534) / 65535
+    };
+    out.reserve(6 + num_blocks * 5 + raw.len());
+    out.extend_from_slice(&[0x78, 0x01]);
+    if raw.is_empty() {
+        out.extend_from_slice(&[0x01, 0x00, 0x00, 0xff, 0xff]);
+    } else {
+        let mut offset = 0usize;
+        while offset < raw.len() {
+            let chunk_len = (raw.len() - offset).min(65535);
+            let is_last = offset + chunk_len == raw.len();
+            let bfinal = if is_last { 1u8 } else { 0u8 };
+            let len_u16 = chunk_len as u16;
+            let nlen_u16 = !len_u16;
+            out.push(bfinal);
+            out.extend_from_slice(&len_u16.to_le_bytes());
+            out.extend_from_slice(&nlen_u16.to_le_bytes());
+            out.extend_from_slice(&raw[offset..offset + chunk_len]);
+            offset += chunk_len;
+        }
+    }
+    out.extend_from_slice(&adler32(raw).to_be_bytes());
+}
+
+fn encode_png_with_idat(w: u32, h: u32, idat: &[u8], out: &mut Vec<u8>) {
+    fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(tag);
+        out.extend_from_slice(data);
+        let mut hasher = crc32fast::Hasher::new();
+        hasher.update(tag);
+        hasher.update(data);
+        out.extend_from_slice(&hasher.finalize().to_be_bytes());
+    }
+
+    out.clear();
+    out.reserve(64 + idat.len());
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&w.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&h.to_be_bytes());
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 6; // RGBA
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+
+    push_chunk(out, b"IHDR", &ihdr);
+    push_chunk(out, b"IDAT", idat);
+    push_chunk(out, b"IEND", &[]);
 }
 
 pub struct CairoContext {
@@ -880,11 +993,38 @@ impl Drop for PangoLayout {
     }
 }
 
-static SVG_RASTER_CACHE: OnceLock<Mutex<HashMap<(u64, u32, i32, i32), Arc<CairoSurface>>>> =
+static CACHE_TICK: AtomicU64 = AtomicU64::new(1);
+
+static SVG_DOC_CACHE: OnceLock<Mutex<HashMap<(u64, u32), (u64, Arc<RsvgDoc>)>>> =
     OnceLock::new();
 
-fn svg_raster_cache() -> &'static Mutex<HashMap<(u64, u32, i32, i32), Arc<CairoSurface>>> {
+static SVG_RASTER_CACHE: OnceLock<Mutex<HashMap<(u64, u32, i32, i32), (u64, Arc<CairoSurface>)>>> =
+    OnceLock::new();
+
+fn svg_doc_cache() -> &'static Mutex<HashMap<(u64, u32), (u64, Arc<RsvgDoc>)>> {
+    SVG_DOC_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn svg_raster_cache() -> &'static Mutex<HashMap<(u64, u32, i32, i32), (u64, Arc<CairoSurface>)>> {
     SVG_RASTER_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn evict_oldest_quarter<K: Eq + std::hash::Hash + Clone, V>(
+    map: &mut HashMap<K, (u64, V)>,
+    max_cap: usize,
+) {
+    if map.len() < max_cap {
+        return;
+    }
+    let remove_count = (max_cap / 4).max(1);
+    let mut entries: Vec<(u64, K)> = map
+        .iter()
+        .map(|(k, (tick, _))| (*tick, k.clone()))
+        .collect();
+    entries.sort_unstable_by_key(|(tick, _)| *tick);
+    for (_, k) in entries.into_iter().take(remove_count) {
+        map.remove(&k);
+    }
 }
 
 unsafe extern "C" fn svg_shape_renderer(
@@ -923,46 +1063,76 @@ unsafe extern "C" fn svg_shape_renderer(
     let cache_key = (payload.svg_hash, rgba_u32, dev_w, dev_h);
 
     let cached_hit = {
-        let map = svg_raster_cache().lock().unwrap();
-        map.get(&cache_key).cloned()
+        let mut map = svg_raster_cache().lock().unwrap();
+        map.get_mut(&cache_key).map(|entry| {
+            entry.0 = CACHE_TICK.fetch_add(1, Ordering::Relaxed);
+            Arc::clone(&entry.1)
+        })
     };
 
     let surf = if let Some(hit) = cached_hit {
         Some(hit)
-    } else if let Ok(doc) = RsvgDoc::from_bytes(&payload.svg_bytes, 96.0) {
-        let css = format!(
-            "svg {{ color: rgb({r},{g},{b}); }} \
-             [fill=\"#000\"], [fill=\"#000000\"], [fill=\"black\"] {{ fill: rgb({r},{g},{b}) !important; }} \
-             [stroke=\"#000\"], [stroke=\"#000000\"], [stroke=\"black\"] {{ stroke: rgb({r},{g},{b}) !important; }}"
-        );
-        let _ = doc.set_stylesheet(&css);
-        if let Ok(surf) = CairoSurface::new_argb32(dev_w, dev_h) {
-            if let Ok(sub_cr) = CairoContext::new(&surf) {
-                sub_cr.clear();
-                let viewport = RsvgRectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: dev_w as f64,
-                    height: dev_h as f64,
-                };
-                let mut err: *mut GError = std::ptr::null_mut();
-                let ok = rsvg_handle_render_document(doc.raw, sub_cr.raw(), &viewport, &mut err);
-                if ok == 0 && !err.is_null() {
-                    let _ = take_gerror(err);
-                }
-            }
-            let arc = Arc::new(surf);
-            let mut map = svg_raster_cache().lock().unwrap();
-            if map.len() >= 512 {
-                map.clear();
-            }
-            map.insert(cache_key, Arc::clone(&arc));
+    } else {
+        let doc_key = (payload.svg_hash, rgba_u32);
+        let doc_hit = {
+            let mut docs = svg_doc_cache().lock().unwrap();
+            docs.get_mut(&doc_key).map(|entry| {
+                entry.0 = CACHE_TICK.fetch_add(1, Ordering::Relaxed);
+                Arc::clone(&entry.1)
+            })
+        };
+        let doc = if let Some(d) = doc_hit {
+            Some(d)
+        } else if let Ok(parsed) = RsvgDoc::from_bytes(&payload.svg_bytes, 96.0) {
+            let css = format!(
+                "svg {{ color: rgb({r},{g},{b}); }} \
+                 [fill=\"#000\"], [fill=\"#000000\"], [fill=\"black\"] {{ fill: rgb({r},{g},{b}) !important; }} \
+                 [stroke=\"#000\"], [stroke=\"#000000\"], [stroke=\"black\"] {{ stroke: rgb({r},{g},{b}) !important; }}"
+            );
+            let _ = parsed.set_stylesheet(&css);
+            let arc = Arc::new(parsed);
+            let mut docs = svg_doc_cache().lock().unwrap();
+            evict_oldest_quarter(&mut docs, 512);
+            docs.insert(
+                doc_key,
+                (CACHE_TICK.fetch_add(1, Ordering::Relaxed), Arc::clone(&arc)),
+            );
             Some(arc)
         } else {
             None
+        };
+
+        if let Some(doc) = doc {
+            if let Ok(surf) = CairoSurface::new_argb32(dev_w, dev_h) {
+                if let Ok(sub_cr) = CairoContext::new(&surf) {
+                    sub_cr.clear();
+                    let viewport = RsvgRectangle {
+                        x: 0.0,
+                        y: 0.0,
+                        width: dev_w as f64,
+                        height: dev_h as f64,
+                    };
+                    let mut err: *mut GError = std::ptr::null_mut();
+                    let ok =
+                        rsvg_handle_render_document(doc.raw, sub_cr.raw(), &viewport, &mut err);
+                    if ok == 0 && !err.is_null() {
+                        let _ = take_gerror(err);
+                    }
+                }
+                let arc = Arc::new(surf);
+                let mut map = svg_raster_cache().lock().unwrap();
+                evict_oldest_quarter(&mut map, 1024);
+                map.insert(
+                    cache_key,
+                    (CACHE_TICK.fetch_add(1, Ordering::Relaxed), Arc::clone(&arc)),
+                );
+                Some(arc)
+            } else {
+                None
+            }
+        } else {
+            None
         }
-    } else {
-        None
     };
 
     if let Some(cached) = surf {

@@ -482,9 +482,20 @@ pub fn load_minder_bytes(bytes: &[u8], file_path: Option<&str>) -> Result<MapDoc
                     .filter(|c| c.is_element() && c.tag_name().name() == "group")
                 {
                     let mut nids = Vec::new();
+                    let mut groupnote = String::new();
                     for gn in g.children().filter(|c| c.is_element()) {
-                        if let Some(id) = gn.attribute("id").and_then(|s| s.parse().ok()) {
-                            nids.push(id);
+                        match gn.tag_name().name() {
+                            "groupnote" => {
+                                let t = extract_text_block(gn);
+                                if !t.is_empty() {
+                                    groupnote = t;
+                                }
+                            }
+                            _ => {
+                                if let Some(id) = gn.attribute("id").and_then(|s| s.parse().ok()) {
+                                    nids.push(id);
+                                }
+                            }
                         }
                     }
                     if let Some(ids_attr) = g.attribute("nodes") {
@@ -494,10 +505,15 @@ pub fn load_minder_bytes(bytes: &[u8], file_path: Option<&str>) -> Result<MapDoc
                             }
                         }
                     }
+                    let note = if !groupnote.is_empty() {
+                        groupnote
+                    } else {
+                        g.attribute("note").unwrap_or("").to_string()
+                    };
                     doc.groups.push(NodeGroup {
                         nodes: nids,
                         color: g.attribute("color").and_then(Rgba::from_hex_or_name),
-                        note: g.attribute("note").unwrap_or("").to_string(),
+                        note,
                     });
                 }
             }
@@ -544,6 +560,12 @@ pub fn load_minder_bytes(bytes: &[u8], file_path: Option<&str>) -> Result<MapDoc
                         style,
                     });
                 }
+            }
+            "stickers" => {
+                doc.raw_stickers_xml = Some(xml_str[child.range()].to_string());
+            }
+            "nodelinks" => {
+                doc.raw_nodelinks_xml = Some(xml_str[child.range()].to_string());
             }
             "ideas" => {
                 for idea in child
@@ -713,6 +735,15 @@ fn write_node_xml(out: &mut String, doc: &MapDocument, id: i32, indent: usize) {
         xml_escape_attr(&n.tags.join(","))
     ));
 
+    if let Some(ref nl) = n.node_link {
+        out.push_str(&format!(
+            "{cpad}<nodelink id=\"{}\" doc=\"{}\" url=\"{}\"/>\n",
+            nl.id,
+            xml_escape_attr(&nl.doc),
+            xml_escape_attr(&nl.url)
+        ));
+    }
+
     if let Some(ref co) = n.callout {
         out.push_str(&format!("{cpad}<callout>\n"));
         out.push_str(&format!(
@@ -790,7 +821,29 @@ pub fn serialize_minder_xml(doc: &MapDocument) -> String {
     }
     out.push_str("  </nodes>\n");
 
-    out.push_str("  <groups/>\n");
+    if doc.groups.is_empty() {
+        out.push_str("  <groups/>\n");
+    } else {
+        out.push_str("  <groups>\n");
+        for g in &doc.groups {
+            out.push_str("    <group");
+            if let Some(c) = g.color {
+                out.push_str(&format!(" color=\"{}\"", c.to_hex()));
+            }
+            out.push_str(">\n");
+            for nid in &g.nodes {
+                out.push_str(&format!("      <node id=\"{nid}\"/>\n"));
+            }
+            if !g.note.is_empty() {
+                out.push_str(&format!(
+                    "      <groupnote>{}</groupnote>\n",
+                    xml_escape_text(&g.note)
+                ));
+            }
+            out.push_str("    </group>\n");
+        }
+        out.push_str("  </groups>\n");
+    }
     out.push_str("  <connections>\n");
     for conn in &doc.connections {
         out.push_str(&format!(
@@ -815,9 +868,29 @@ pub fn serialize_minder_xml(doc: &MapDocument) -> String {
         out.push_str("    </connection>\n");
     }
     out.push_str("  </connections>\n");
-    out.push_str("  <stickers/>\n");
-    out.push_str("  <nodelinks id=\"0\"/>\n");
-    out.push_str("  <ideas/>\n");
+    if let Some(ref raw_stickers) = doc.raw_stickers_xml {
+        out.push_str("  ");
+        out.push_str(raw_stickers.trim());
+        out.push('\n');
+    } else {
+        out.push_str("  <stickers/>\n");
+    }
+    if let Some(ref raw_nodelinks) = doc.raw_nodelinks_xml {
+        out.push_str("  ");
+        out.push_str(raw_nodelinks.trim());
+        out.push('\n');
+    } else {
+        out.push_str("  <nodelinks id=\"0\"/>\n");
+    }
+    if doc.braindump.is_empty() {
+        out.push_str("  <ideas/>\n");
+    } else {
+        out.push_str("  <ideas>\n");
+        for idea in &doc.braindump {
+            out.push_str(&format!("    <idea text=\"{}\"/>\n", xml_escape_attr(idea)));
+        }
+        out.push_str("  </ideas>\n");
+    }
     out.push_str("</minder>\n");
     out
 }

@@ -20,7 +20,7 @@
 (declare-function emacs-minder-core-new "emacs-minder-core" (&optional title))
 (declare-function emacs-minder-core-open-file "emacs-minder-core" (path))
 (declare-function emacs-minder-core-save-file "emacs-minder-core" (handle path))
-(declare-function emacs-minder-core-render-png "emacs-minder-core" (handle width height))
+(declare-function emacs-minder-core-render-png "emacs-minder-core" (handle width height &optional dpr))
 (declare-function emacs-minder-core-export-png "emacs-minder-core" (handle out-path &optional max-dim))
 (declare-function emacs-minder-core-set-viewport "emacs-minder-core" (handle width height))
 (declare-function emacs-minder-core-command "emacs-minder-core" (handle json-cmd))
@@ -33,6 +33,10 @@
 (declare-function emacs-minder-core-drag-end "emacs-minder-core" (handle))
 (declare-function emacs-minder-core-pan-fast "emacs-minder-core" (handle dx dy w h rw rh))
 (declare-function emacs-minder-core-zoom-fast "emacs-minder-core" (handle factor anchor-x anchor-y w h rw rh))
+(declare-function emacs-minder-core-render-pan-surface "emacs-minder-core" (handle w h dpr))
+(declare-function emacs-minder-core-pan-offset "emacs-minder-core" (handle dx dy))
+(declare-function emacs-minder-core-drag-begin-tiled "emacs-minder-core" (handle kind node-id move-subtree w h dpr tile-size))
+(declare-function emacs-minder-core-drag-step-tiles "emacs-minder-core" (handle dx dy width w h dpr tile-size))
 (declare-function org-table-align "org-table" (&optional no-shrink))
 (declare-function org-latex-preview "org" (&optional arg))
 
@@ -67,9 +71,30 @@
   :group 'emacs-minder)
 
 (defcustom emacs-minder-drag-render-scale 'auto
-  "Raster resolution factor during active mouse drags (`auto' or 0.35..1.0)."
+  "Raster resolution factor for legacy drags when crisp drag is disabled."
   :type '(choice (const :tag "Auto (~0.8 MP adaptive)" auto)
                  (number :tag "Fixed scale (0.35..1.0)"))
+  :group 'emacs-minder)
+
+(defcustom emacs-minder-crisp-drag t
+  "When non-nil, keep panning, wheel scrolling, and node dragging crisp at 1.0x+.
+Uses Emacs `(slice ...)' over an overscanned cached surface for panning and
+dirty-tile updates for node moves and resizes."
+  :type 'boolean
+  :group 'emacs-minder)
+
+(defcustom emacs-minder-hidpi 'auto
+  "HiDPI rasterization policy using `frame-scale-factor'.
+`auto' uses native scaling when logical width * scale <= 2800 pixels;
+t always enables native scaling; nil disables HiDPI scaling (1.0x)."
+  :type '(choice (const :tag "Auto (<= 2800 px width)" auto)
+                 (const :tag "Always use frame-scale-factor" t)
+                 (const :tag "Disable (1.0x)" nil))
+  :group 'emacs-minder)
+
+(defcustom emacs-minder-tile-size 256
+  "Tile width and height in logical pixels used during crisp tiled node drags."
+  :type 'integer
   :group 'emacs-minder)
 
 (defcustom emacs-minder-smooth-wheel t
@@ -130,6 +155,16 @@ each paste."
 (defvar-local emacs-minder--timer nil)
 (defvar-local emacs-minder--last-size nil)
 (defvar-local emacs-minder--last-image nil)
+(defvar-local emacs-minder--canvas-mode 'single)
+(defvar-local emacs-minder--base-image nil)
+(defvar-local emacs-minder--base-offset '(0 . 0))
+(defvar-local emacs-minder--base-meta nil)
+(defvar-local emacs-minder--pan-image nil)
+(defvar-local emacs-minder--pan-meta nil)
+(defvar-local emacs-minder--tile-grid nil)
+(defvar-local emacs-minder--tile-dims nil)
+(defvar-local emacs-minder--resize-timer nil)
+(defvar-local emacs-minder--last-wheel-crisp nil)
 (defvar-local emacs-minder--scroll-rem-x 0.0)
 (defvar-local emacs-minder--scroll-rem-y 0.0)
 (defvar-local emacs-minder--scroll-timer nil)
@@ -149,12 +184,12 @@ each paste."
           (delq nil
                 (list
                  emacs-minder-module-path
-                 (expand-file-name "~/.emacs.d/modules/emacs-minder/lib/libemacs_minder.so")
-                 (expand-file-name "../lib/libemacs_minder.so" this-dir)
                  (expand-file-name "../target/release/libemacs_minder.so" this-dir)
                  (expand-file-name "../target/debug/libemacs_minder.so" this-dir)
+                 (expand-file-name "../lib/libemacs_minder.so" this-dir)
                  (expand-file-name "~/Projects/emacs-minder/target/release/libemacs_minder.so")
-                 (expand-file-name "~/Projects/emacs-minder/target/debug/libemacs_minder.so")))))
+                 (expand-file-name "~/Projects/emacs-minder/target/debug/libemacs_minder.so")
+                 (expand-file-name "~/.emacs.d/modules/emacs-minder/lib/libemacs_minder.so")))))
     (cl-find-if #'file-exists-p candidates)))
 
 ;;;###autoload
@@ -215,6 +250,8 @@ each paste."
 (defun emacs-minder--cmd-raw (alist)
   "Send command ALIST to the Rust session without redrawing."
   (when emacs-minder--handle
+    (emacs-minder--invalidate-pan-image)
+    (setq emacs-minder--base-meta nil)
     (let* ((json-str (json-encode alist))
            (resp (emacs-minder-core-command emacs-minder--handle json-str)))
       (setq emacs-minder--state (emacs-minder--parse-json resp))
@@ -252,19 +289,176 @@ each paste."
                   fmt theme (round (* 100 scale)) nodes short-title
                   (if conn-from (format " [CONNECTING from %d]" conn-from) "")))))
 
-(defun emacs-minder--display-png (png &optional scale)
-  "Display PNG bytes in the current canvas buffer and evict previous image."
-  (let ((inhibit-read-only t)
-        (img (create-image png 'png t :scale (or scale 1.0)))
-        (prev emacs-minder--last-image))
-    (setq emacs-minder--last-image img)
-    (if (= (buffer-size) 1)
+(defun emacs-minder--effective-dpr (w)
+  "Return raster DPR for logical width W per `emacs-minder-hidpi'."
+  (if (or noninteractive (not (display-graphic-p)) (null emacs-minder-hidpi))
+      1.0
+    (let* ((win (or (get-buffer-window (current-buffer) 'visible)
+                    (selected-window)))
+           (fr (and (window-live-p win) (window-frame win)))
+           (raw (if (fboundp 'frame-scale-factor)
+                    (float (frame-scale-factor fr))
+                  1.0))
+           (dpr (min 2.5 (max 1.0 raw))))
+      (cond
+       ((eq emacs-minder-hidpi 'auto)
+        (if (<= (* w dpr) 2800.0) dpr 1.0))
+       (t dpr)))))
+
+(defun emacs-minder--flush-if-unused (img)
+  "Flush IMG unless it is still referenced as base or cached pan image."
+  (when (and img
+             (not (eq img emacs-minder--base-image))
+             (not (eq img emacs-minder--pan-image)))
+    (ignore-errors (image-flush img))))
+
+(defun emacs-minder--flush-tiles ()
+  "Evict any dirty tile images created during tiled dragging."
+  (when (vectorp emacs-minder--tile-grid)
+    (dotimes (i (length emacs-minder--tile-grid))
+      (when-let* ((timg (aref emacs-minder--tile-grid i)))
+        (ignore-errors (image-flush timg)))))
+  (setq emacs-minder--tile-grid nil
+        emacs-minder--tile-dims nil))
+
+(defun emacs-minder--invalidate-pan-image ()
+  "Drop cached overscanned pan image when scene or viewport changes."
+  (let ((old emacs-minder--pan-image))
+    (setq emacs-minder--pan-image nil
+          emacs-minder--pan-meta nil)
+    (emacs-minder--flush-if-unused old)))
+
+(defun emacs-minder--display-png (png &optional scale base-meta)
+  "Display PNG bytes in the current canvas buffer and evict previous unused images."
+  (let* ((inhibit-read-only t)
+         (w (nth 0 base-meta))
+         (h (nth 1 base-meta))
+         (dpr (nth 2 base-meta))
+         (img (if (and w h dpr (> dpr 1.0001))
+                  (create-image png 'png t :width w :height h :scale 1.0 :ascent 100 :margin 0)
+                (create-image png 'png t :scale (or scale 1.0) :ascent 100 :margin 0)))
+         (prev-last emacs-minder--last-image)
+         (prev-base emacs-minder--base-image)
+         (was-single (eq emacs-minder--canvas-mode 'single)))
+    (emacs-minder--flush-tiles)
+    (setq emacs-minder--canvas-mode 'single
+          emacs-minder--last-image img
+          emacs-minder--base-image img
+          emacs-minder--base-offset '(0 . 0)
+          emacs-minder--base-meta base-meta)
+    (if (and was-single (= (buffer-size) 1))
         (put-text-property (point-min) (point-max) 'display img)
       (erase-buffer)
       (insert (propertize " " 'display img 'pointer 'arrow)))
     (goto-char (point-min))
-    (when (and prev (not (eq prev img)))
-      (ignore-errors (image-flush prev)))))
+    (emacs-minder--flush-if-unused prev-last)
+    (unless (eq prev-base prev-last)
+      (emacs-minder--flush-if-unused prev-base))))
+
+(defun emacs-minder--display-slice (img off-x off-y w h &optional base-meta)
+  "Display `(slice OFF-X OFF-Y W H)' of cached IMG without flushing IMG."
+  (let ((inhibit-read-only t)
+        (prev-last emacs-minder--last-image)
+        (prev-base emacs-minder--base-image)
+        (was-single (eq emacs-minder--canvas-mode 'single))
+        (spec (list (list 'slice off-x off-y w h) img)))
+    (emacs-minder--flush-tiles)
+    (setq emacs-minder--canvas-mode 'single
+          emacs-minder--last-image img
+          emacs-minder--base-image img
+          emacs-minder--base-offset (cons off-x off-y)
+          emacs-minder--base-meta base-meta)
+    (if (and was-single (= (buffer-size) 1))
+        (put-text-property (point-min) (point-max) 'display spec)
+      (erase-buffer)
+      (insert (propertize " " 'display spec 'pointer 'arrow)))
+    (goto-char (point-min))
+    (emacs-minder--flush-if-unused prev-last)
+    (unless (eq prev-base prev-last)
+      (emacs-minder--flush-if-unused prev-base))))
+
+(defun emacs-minder--pan-sliced (dx dy w h dpr)
+  "Pan by (DX, DY) using cached overscanned surface and Emacs `(slice ...)'."
+  (let* ((meta (list w h dpr))
+         (meta-ok (and emacs-minder--pan-image (equal emacs-minder--pan-meta meta)))
+         (off (emacs-minder-core-pan-offset emacs-minder--handle dx dy)))
+    (if (and meta-ok off)
+        (emacs-minder--display-slice
+         emacs-minder--pan-image (aref off 0) (aref off 1) w h meta)
+      (let* ((res (emacs-minder-core-render-pan-surface emacs-minder--handle w h dpr))
+             (png (aref res 0))
+             (cw (aref res 1))
+             (ch (aref res 2))
+             (actual-dpr (aref res 7))
+             (img (if (> actual-dpr 1.0001)
+                      (create-image png 'png t :width cw :height ch :scale 1.0 :ascent 100 :margin 0)
+                    (create-image png 'png t :scale 1.0 :ascent 100 :margin 0)))
+             (old-pan emacs-minder--pan-image)
+             (off2 (emacs-minder-core-pan-offset emacs-minder--handle 0.0 0.0)))
+        (setq emacs-minder--pan-image img
+              emacs-minder--pan-meta meta)
+        (if off2
+            (emacs-minder--display-slice img (aref off2 0) (aref off2 1) w h meta)
+          (emacs-minder--display-slice img 0 0 w h meta))
+        (emacs-minder--flush-if-unused old-pan)))))
+
+(defun emacs-minder--enter-tiled-mode (w h dpr tile-size)
+  "Switch buffer to a seamless ROWS x COLS grid slicing `emacs-minder--base-image'."
+  (unless (and (imagep emacs-minder--base-image)
+               (equal emacs-minder--base-meta (list w h dpr)))
+    (let ((png (emacs-minder-core-render-png emacs-minder--handle w h dpr)))
+      (emacs-minder--display-png png nil (list w h dpr))))
+  (emacs-minder--flush-tiles)
+  (let* ((inhibit-read-only t)
+         (cols (/ (+ w (1- tile-size)) tile-size))
+         (rows (/ (+ h (1- tile-size)) tile-size))
+         (base-img emacs-minder--base-image)
+         (bx (or (car-safe emacs-minder--base-offset) 0))
+         (by (or (cdr-safe emacs-minder--base-offset) 0)))
+    (setq emacs-minder--canvas-mode 'tiled
+          emacs-minder--tile-grid (make-vector (* rows cols) nil)
+          emacs-minder--tile-dims (list w h dpr tile-size cols rows))
+    (erase-buffer)
+    (dotimes (r rows)
+      (let* ((ty (* r tile-size))
+             (th (min tile-size (- h ty))))
+        (dotimes (c cols)
+          (let* ((tx (* c tile-size))
+                 (tw (min tile-size (- w tx))))
+            (insert (propertize " "
+                                'display (list (list 'slice (+ bx tx) (+ by ty) tw th) base-img)
+                                'rear-nonsticky '(display)
+                                'pointer 'arrow))))
+        (when (< (1+ r) rows)
+          (insert (propertize "\n" 'line-height t)))))
+    (goto-char (point-min))))
+
+(defun emacs-minder--apply-dirty-tiles (tiles)
+  "Apply vector TILES of `[COL ROW PNG-BYTES]' into the active tiled buffer."
+  (when (and (eq emacs-minder--canvas-mode 'tiled)
+             (vectorp emacs-minder--tile-grid)
+             emacs-minder--tile-dims)
+    (pcase-let ((`(,w ,h ,dpr ,tile-size ,cols ,rows) emacs-minder--tile-dims)
+                (inhibit-read-only t))
+      (dotimes (i (length tiles))
+        (let* ((entry (aref tiles i))
+               (col (aref entry 0))
+               (row (aref entry 1))
+               (png (aref entry 2)))
+          (when (and (>= col 0) (< col cols) (>= row 0) (< row rows))
+            (let* ((idx (+ (* row cols) col))
+                   (pos (+ 1 (* row (1+ cols)) col))
+                   (tw (min tile-size (- w (* col tile-size))))
+                   (th (min tile-size (- h (* row tile-size))))
+                   (tile-img (if (> dpr 1.0001)
+                                 (create-image png 'png t :width tw :height th :scale 1.0 :ascent 100 :margin 0)
+                               (create-image png 'png t :scale 1.0 :ascent 100 :margin 0)))
+                   (old-tile (aref emacs-minder--tile-grid idx)))
+              (aset emacs-minder--tile-grid idx tile-img)
+              (when (<= (1+ pos) (point-max))
+                (put-text-property pos (1+ pos) 'display tile-img))
+              (when (and old-tile (not (eq old-tile tile-img)))
+                (ignore-errors (image-flush old-tile))))))))))
 
 (defun emacs-minder--render (&optional skip-state-refresh)
   "Render current canvas PNG bytes cleanly into the buffer.
@@ -273,14 +467,15 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
     (let ((emacs-minder--render-in-progress t))
       (pcase-let ((`(,w . ,h) (emacs-minder--viewport-pixels)))
         (setq emacs-minder--last-size (cons w h))
-        (let* ((png (emacs-minder-core-render-png emacs-minder--handle w h))
+        (let* ((dpr (emacs-minder--effective-dpr w))
+               (png (emacs-minder-core-render-png emacs-minder--handle w h dpr))
                (st (if (and skip-state-refresh emacs-minder--state)
                        emacs-minder--state
                      (emacs-minder--parse-json (emacs-minder-core-state-json emacs-minder--handle)))))
           (setq emacs-minder--state st)
           (set-buffer-modified-p (and (alist-get 'dirty st) t))
           (emacs-minder--update-header)
-          (emacs-minder--display-png png 1.0))))))
+          (emacs-minder--display-png png nil (list w h dpr)))))))
 
 (defun emacs-minder--poll-tick (buf)
   "Check whether background LaTeX compiles completed for BUF."
@@ -289,7 +484,26 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
       (when (and emacs-minder--handle
                  (get-buffer-window buf 'visible)
                  (emacs-minder-core-poll-updates emacs-minder--handle))
+        (emacs-minder--invalidate-pan-image)
+        (setq emacs-minder--base-meta nil)
         (emacs-minder--render)))))
+
+(defun emacs-minder--apply-window-resize (buf)
+  "Apply debounced window pixel resize for BUF."
+  (when (buffer-live-p buf)
+    (with-current-buffer buf
+      (setq emacs-minder--resize-timer nil)
+      (when (and (derived-mode-p 'emacs-minder-mode)
+                 emacs-minder--handle
+                 (get-buffer-window buf 'visible))
+        (let ((sz (emacs-minder--viewport-pixels)))
+          (unless (equal sz emacs-minder--last-size)
+            (emacs-minder--invalidate-pan-image)
+            (setq emacs-minder--base-meta nil)
+            (setq emacs-minder--state
+                  (emacs-minder--parse-json
+                   (emacs-minder-core-set-viewport emacs-minder--handle (car sz) (cdr sz))))
+            (emacs-minder--render)))))))
 
 (defun emacs-minder--on-window-size-change (&optional frame)
   "Re-render mind map buffers cleanly when window pixel geometry changes."
@@ -300,10 +514,12 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
           (when (and (derived-mode-p 'emacs-minder-mode) emacs-minder--handle)
             (let ((sz (emacs-minder--viewport-pixels)))
               (unless (equal sz emacs-minder--last-size)
-                (setq emacs-minder--state
-                      (emacs-minder--parse-json
-                       (emacs-minder-core-set-viewport emacs-minder--handle (car sz) (cdr sz))))
-                (emacs-minder--render)))))))))
+                (if noninteractive
+                    (emacs-minder--apply-window-resize buf)
+                  (when (timerp emacs-minder--resize-timer)
+                    (cancel-timer emacs-minder--resize-timer))
+                  (setq emacs-minder--resize-timer
+                        (run-with-timer 0.05 nil #'emacs-minder--apply-window-resize buf)))))))))))
 
 (defun emacs-minder--on-theme-change (_theme)
   "Update theme colors across open `emacs-minder-mode' buffers."
@@ -327,6 +543,9 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
 (defun emacs-minder--cleanup-buffer ()
   "Stop buffer-local polling timer and close any inline edit frame."
   (emacs-minder--cancel-smooth-timers)
+  (when (timerp emacs-minder--resize-timer)
+    (cancel-timer emacs-minder--resize-timer)
+    (setq emacs-minder--resize-timer nil))
   (when (timerp emacs-minder--timer)
     (cancel-timer emacs-minder--timer)
     (setq emacs-minder--timer nil))
@@ -336,9 +555,20 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
   (when (buffer-live-p emacs-minder--inline-buffer)
     (ignore-errors (kill-buffer emacs-minder--inline-buffer))
     (setq emacs-minder--inline-buffer nil))
-  (when emacs-minder--last-image
-    (ignore-errors (image-flush emacs-minder--last-image))
-    (setq emacs-minder--last-image nil)))
+  (emacs-minder--flush-tiles)
+  (let ((base emacs-minder--base-image)
+        (pan emacs-minder--pan-image)
+        (last emacs-minder--last-image))
+    (setq emacs-minder--base-image nil
+          emacs-minder--base-meta nil
+          emacs-minder--pan-image nil
+          emacs-minder--pan-meta nil
+          emacs-minder--last-image nil)
+    (when base (ignore-errors (image-flush base)))
+    (when (and pan (not (eq pan base)))
+      (ignore-errors (image-flush pan)))
+    (when (and last (not (eq last base)) (not (eq last pan)))
+      (ignore-errors (image-flush last)))))
 
 (defun emacs-minder--backing-file ()
   "Return the file path associated with the current mind map buffer, if any."
@@ -379,6 +609,8 @@ When SKIP-STATE-REFRESH is non-nil, reuse `emacs-minder--state'."
   (let ((dest (emacs-minder--backing-file)))
     (unless (and dest (file-exists-p dest))
       (user-error "No backing file to revert from"))
+    (emacs-minder--invalidate-pan-image)
+    (setq emacs-minder--base-meta nil)
     (setq emacs-minder--handle (emacs-minder-core-open-file (expand-file-name dest)))
     (pcase-let ((`(,w . ,h) (emacs-minder--viewport-pixels)))
       (setq emacs-minder--state
@@ -909,13 +1141,16 @@ When IS-NEW is non-nil, cancelling with empty text undoes the new node."
                 :sentinel
                 (lambda (p _ev)
                   (when (eq (process-status p) 'exit)
-                    (if (and (zerop (process-exit-status p))
-                             (> (file-attribute-size (file-attributes tmp)) 0)
-                             (buffer-live-p buf))
-                        (with-current-buffer buf
-                          (emacs-minder--cmd `((op . "attach_image_file") (path . ,tmp) (size . 220.0))))
-                      (delete-file tmp)
-                      (message "No PNG image found in Wayland clipboard")))))))
+                    (unwind-protect
+                        (let ((attrs (file-attributes tmp)))
+                          (if (and (zerop (process-exit-status p))
+                                   attrs
+                                   (> (or (file-attribute-size attrs) 0) 0)
+                                   (buffer-live-p buf))
+                              (with-current-buffer buf
+                                (emacs-minder--cmd `((op . "attach_image_file") (path . ,tmp) (size . 220.0))))
+                            (message "No PNG image found in Wayland clipboard")))
+                      (ignore-errors (delete-file tmp))))))))
     (ignore proc)))
 
 (defun emacs-minder-vectorize-clipboard-png ()
@@ -934,14 +1169,16 @@ When IS-NEW is non-nil, cancelling with empty text undoes the new node."
      :sentinel
      (lambda (p _ev)
        (when (eq (process-status p) 'exit)
-         (if (and (zerop (process-exit-status p))
-                  (file-exists-p svg)
-                  (> (file-attribute-size (file-attributes svg)) 0)
-                  (buffer-live-p buf))
-             (with-current-buffer buf
-               (emacs-minder--cmd `((op . "attach_image_file") (path . ,svg) (size . 220.0))))
-           (delete-file svg)
-           (message "Vectorization failed (check imagemagick convert / clipboard)")))))))
+         (unwind-protect
+             (let ((attrs (and (file-exists-p svg) (file-attributes svg))))
+               (if (and (zerop (process-exit-status p))
+                        attrs
+                        (> (or (file-attribute-size attrs) 0) 0)
+                        (buffer-live-p buf))
+                   (with-current-buffer buf
+                     (emacs-minder--cmd `((op . "attach_image_file") (path . ,svg) (size . 220.0))))
+                 (message "Vectorization failed (check imagemagick convert / clipboard)")))
+           (ignore-errors (delete-file svg))))))))
 
 ;;; Formula Image OCR (LaTeX)
 
@@ -1486,7 +1723,7 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
     count))
 
 (defun emacs-minder--schedule-settle ()
-  "Schedule a crisp 1.0x native render shortly after wheel scrolling or zooming."
+  "Schedule post-scroll/zoom state refresh (and crisp re-render if needed)."
   (when (timerp emacs-minder--settle-timer)
     (cancel-timer emacs-minder--settle-timer)
     (setq emacs-minder--settle-timer nil))
@@ -1500,10 +1737,22 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
                  (setq emacs-minder--settle-timer nil)
                  (when (and emacs-minder--handle
                             (get-buffer-window buf 'visible))
-                   (setq emacs-minder--state
-                         (emacs-minder--parse-json
-                          (emacs-minder-core-state-json emacs-minder--handle)))
-                   (emacs-minder--render t)))))))))
+                   (pcase-let ((`(,w . ,h) (emacs-minder--viewport-pixels)))
+                     (let ((dpr (emacs-minder--effective-dpr w)))
+                       (if (and emacs-minder-crisp-drag
+                                emacs-minder--last-wheel-crisp
+                                (imagep emacs-minder--base-image)
+                                (equal emacs-minder--base-meta (list w h dpr)))
+                           (progn
+                             (setq emacs-minder--state
+                                   (emacs-minder--parse-json
+                                    (emacs-minder-core-state-json emacs-minder--handle)))
+                             (set-buffer-modified-p (and (alist-get 'dirty emacs-minder--state) t))
+                             (emacs-minder--update-header))
+                         (setq emacs-minder--state
+                               (emacs-minder--parse-json
+                                (emacs-minder-core-state-json emacs-minder--handle)))
+                         (emacs-minder--render t))))))))))))
 
 (defun emacs-minder--scroll-tick (buf)
   "Advance eased smooth wheel scrolling for BUF by one frame."
@@ -1529,12 +1778,17 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
                    (h (cdr vp)))
               (setq emacs-minder--scroll-rem-x (- rx step-x)
                     emacs-minder--scroll-rem-y (- ry step-y))
-              (pcase-let ((`(,rw ,rh ,disp-scale) (emacs-minder--drag-dimensions w h)))
-                (let ((png (emacs-minder-core-pan-fast
-                            emacs-minder--handle step-x step-y w h rw rh)))
-                  (emacs-minder--display-png png disp-scale))
-                (when (and (not noninteractive) (display-graphic-p))
-                  (redisplay)))
+              (if emacs-minder-crisp-drag
+                  (let ((dpr (emacs-minder--effective-dpr w)))
+                    (setq emacs-minder--last-wheel-crisp t)
+                    (emacs-minder--pan-sliced step-x step-y w h dpr))
+                (setq emacs-minder--last-wheel-crisp nil)
+                (pcase-let ((`(,rw ,rh ,disp-scale) (emacs-minder--drag-dimensions w h)))
+                  (let ((png (emacs-minder-core-pan-fast
+                              emacs-minder--handle step-x step-y w h rw rh)))
+                    (emacs-minder--display-png png disp-scale))))
+              (when (and (not noninteractive) (display-graphic-p))
+                (redisplay))
               (when (and (< (abs emacs-minder--scroll-rem-x) 0.5)
                          (< (abs emacs-minder--scroll-rem-y) 0.5))
                 (setq emacs-minder--scroll-rem-x 0.0
@@ -1563,10 +1817,9 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
                 (run-with-timer 0.016 0.016 #'emacs-minder--scroll-tick buf)))))))
 
 (defun emacs-minder--wheel-zoom (event factor)
-  "Zoom by FACTOR anchored at EVENT pointer, snapping crisply after settle."
+  "Zoom by FACTOR anchored at EVENT pointer."
   (when emacs-minder--handle
-    (let* ((pos (event-start event))
-           (xy (or (posn-object-x-y pos) (posn-x-y pos)))
+    (let* ((xy (emacs-minder--event-image-xy event))
            (ax (and xy (numberp (car xy)) (float (car xy))))
            (ay (and xy (numberp (cdr xy)) (float (cdr xy)))))
       (if (or noninteractive (not emacs-minder-smooth-wheel) (not (display-graphic-p)))
@@ -1584,12 +1837,23 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
         (let* ((vp (emacs-minder--viewport-pixels))
                (w (car vp))
                (h (cdr vp)))
-          (pcase-let ((`(,rw ,rh ,disp-scale) (emacs-minder--drag-dimensions w h)))
-            (let ((png (emacs-minder-core-zoom-fast
-                        emacs-minder--handle factor ax ay w h rw rh)))
-              (emacs-minder--display-png png disp-scale))
-            (redisplay)
-            (emacs-minder--schedule-settle)))))))
+          (if emacs-minder-crisp-drag
+              (let* ((dpr (emacs-minder--effective-dpr w))
+                     (pw (max 64 (round (* w dpr))))
+                     (actual-dpr (/ (float pw) (float (max 1 w))))
+                     (ph (max 64 (round (* h actual-dpr))))
+                     (_ (emacs-minder--invalidate-pan-image))
+                     (png (emacs-minder-core-zoom-fast
+                           emacs-minder--handle factor ax ay w h pw ph)))
+                (setq emacs-minder--last-wheel-crisp t)
+                (emacs-minder--display-png png nil (list w h dpr)))
+            (setq emacs-minder--last-wheel-crisp nil)
+            (pcase-let ((`(,rw ,rh ,disp-scale) (emacs-minder--drag-dimensions w h)))
+              (let ((png (emacs-minder-core-zoom-fast
+                          emacs-minder--handle factor ax ay w h rw rh)))
+                (emacs-minder--display-png png disp-scale))))
+          (redisplay)
+          (emacs-minder--schedule-settle))))))
 
 (defun emacs-minder-mouse-scroll-up (event)
   "Scroll/pan the mind map upward smoothly on mouse wheel EVENT."
@@ -1628,31 +1892,10 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
     (emacs-minder--wheel-zoom event (expt 0.8695652 n))))
 
 (defun emacs-minder--event-image-xy (event)
-  "Extract pixel coordinates `(X . Y)' for mouse EVENT."
+  "Extract viewport-relative pixel coordinates `(X . Y)' for mouse EVENT."
   (let ((pos (event-start event)))
-    (or (posn-object-x-y pos)
-        (posn-x-y pos))))
-
-(defun emacs-minder--mouse-click (event)
-  "Select/toggle node under mouse click EVENT."
-  (interactive "e")
-  (let ((xy (emacs-minder--event-image-xy event)))
-    (when (and xy emacs-minder--handle)
-      (let* ((hit (emacs-minder--parse-json
-                   (emacs-minder-core-hit-test emacs-minder--handle (car xy) (cdr xy))))
-             (kind (alist-get 'kind hit))
-             (nid (alist-get 'node_id hit)))
-        (pcase kind
-          ("fold"
-           (emacs-minder--cmd `((op . "select_node") (id . ,nid)))
-           (emacs-minder--cmd `((op . "toggle_fold") (id . ,nid))))
-          ("task"
-           (emacs-minder--cmd `((op . "select_node") (id . ,nid)))
-           (emacs-minder--cmd `((op . "toggle_task") (id . ,nid))))
-          ((or "node" "resizer")
-           (emacs-minder--cmd `((op . "select_node") (id . ,nid))))
-          (_
-           (emacs-minder--cmd '((op . "select_clear")))))))))
+    (or (posn-x-y pos)
+        (posn-object-x-y pos))))
 
 (defun emacs-minder--mouse-double-click (event)
   "Edit node under mouse double-click EVENT."
@@ -1683,7 +1926,7 @@ In `emacs-minder-inline-edit-mode', `org-mode', or other text buffers:
     (list rw rh disp-scale)))
 
 (defun emacs-minder--run-drag-loop (kind nid move-subtree threshold &optional resize-init)
-  "Run smooth layer-cached mouse drag for KIND on NID.
+  "Run smooth mouse drag for KIND on NID.
 RESIZE-INIT is `(START-WIDTH . SIGN)' when KIND is \"resize\".
 Return non-nil if any drag movement occurred."
   (when emacs-minder--handle
@@ -1697,19 +1940,25 @@ Return non-nil if any drag movement occurred."
            (vp (emacs-minder--viewport-pixels))
            (w (car vp))
            (h (cdr vp))
+           (dpr (emacs-minder--effective-dpr w))
+           (crisp emacs-minder-crisp-drag)
+           (is-pan (equal kind "pan"))
            (began nil)
            (dragging (and start-x start-y t)))
       (pcase-let ((`(,rw ,rh ,disp-scale) (emacs-minder--drag-dimensions w h)))
         (when dragging
           (let ((mouse-fine-grained-tracking t)
-                (gc-cons-threshold (max gc-cons-threshold (* 128 1024 1024))))
+                (gc-cons-threshold (max gc-cons-threshold (* 128 1024 1024)))
+                (last-draw-time 0.0)
+                (min-frame-dt 0.008))
             (unwind-protect
                 (track-mouse
                   (setq track-mouse 'dragging)
                   (while dragging
                     (let ((ev (read-event)))
                       (if (mouse-movement-p ev)
-                          (let ((coalesce t))
+                          (let ((coalesce t)
+                                (saw-stop nil))
                             (while coalesce
                               (let ((next-ev (read-event nil nil 0)))
                                 (cond
@@ -1717,10 +1966,29 @@ Return non-nil if any drag movement occurred."
                                  ((mouse-movement-p next-ev) (setq ev next-ev))
                                  (t
                                   (push next-ev unread-command-events)
-                                  (setq coalesce nil)))))
+                                  (setq coalesce nil
+                                        saw-stop t)))))
+                            (when (and began (not saw-stop) (not noninteractive) (display-graphic-p))
+                              (let ((rem (- min-frame-dt (- (float-time) last-draw-time))))
+                                (when (> rem 0.001)
+                                  (let ((more t))
+                                    (while (and more (> rem 0.001))
+                                      (let ((next-ev (read-event nil nil rem)))
+                                        (cond
+                                         ((null next-ev) (setq more nil))
+                                         ((mouse-movement-p next-ev)
+                                          (setq ev next-ev
+                                                rem (- min-frame-dt (- (float-time) last-draw-time))))
+                                         (t
+                                          (push next-ev unread-command-events)
+                                          (setq more nil
+                                                saw-stop t)))))))))
                             (let* ((cur (cdr (mouse-pixel-position)))
-                                   (cx (and (consp cur) (car cur)))
-                                   (cy (and (consp cur) (cdr cur))))
+                                   (ev-xy (and (consp ev) (posn-x-y (event-start ev))))
+                                   (cx (or (and (consp cur) (numberp (car cur)) (car cur))
+                                           (and (consp ev-xy) (numberp (car ev-xy)) (car ev-xy))))
+                                   (cy (or (and (consp cur) (numberp (cdr cur)) (cdr cur))
+                                           (and (consp ev-xy) (numberp (cdr ev-xy)) (cdr ev-xy)))))
                               (when (and (numberp cx) (numberp cy)
                                          (or began
                                              (> (+ (abs (- cx start-x)) (abs (- cy start-y)))
@@ -1739,7 +2007,7 @@ Return non-nil if any drag movement occurred."
                                                    (max 68.0
                                                         (+ start-w (* sign (/ (float (- cx start-x)) scale)))))
                                               changed t))))
-                                   ((equal kind "pan")
+                                   (is-pan
                                     (setq dx (float (- last-x cx))
                                           dy (float (- last-y cy))
                                           changed (or (/= dx 0.0) (/= dy 0.0))))
@@ -1750,29 +2018,48 @@ Return non-nil if any drag movement occurred."
                                   (when changed
                                     (setq last-x cx
                                           last-y cy)
-                                    (let ((frame-t0 (float-time)))
+                                    (cond
+                                     ((and crisp is-pan)
+                                      (setq began t)
+                                      (emacs-minder--pan-sliced dx dy w h dpr))
+                                     (crisp
+                                      (unless began
+                                        (setq began t)
+                                        (emacs-minder-core-drag-begin-tiled
+                                         emacs-minder--handle kind nid move-subtree w h dpr emacs-minder-tile-size)
+                                        (emacs-minder--enter-tiled-mode w h dpr emacs-minder-tile-size))
+                                      (let ((tiles (emacs-minder-core-drag-step-tiles
+                                                    emacs-minder--handle dx dy width w h dpr emacs-minder-tile-size)))
+                                        (emacs-minder--apply-dirty-tiles tiles)))
+                                     (t
                                       (unless began
                                         (setq began t)
                                         (emacs-minder-core-drag-begin
                                          emacs-minder--handle kind nid move-subtree w h rw rh))
                                       (let ((png (emacs-minder-core-drag-step
                                                   emacs-minder--handle dx dy width w h rw rh)))
-                                        (emacs-minder--display-png png disp-scale))
-                                      (redisplay)
-                                      (when (and (not noninteractive) (display-graphic-p))
-                                        (let* ((elapsed (- (float-time) frame-t0))
-                                               (wait (max 0.002 (- 0.015 elapsed))))
-                                          (sleep-for wait)))))))))
+                                        (emacs-minder--display-png png disp-scale))))
+                                    (redisplay)
+                                    (setq last-draw-time (float-time)))))))
                         (when (and (consp ev)
                                    (not (memq (event-basic-type ev)
                                               '(mouse-1 mouse-2 mouse-3 drag-mouse-1 drag-mouse-2))))
                           (push ev unread-command-events))
                         (setq dragging nil)))))
               (when (and began emacs-minder--handle)
-                (setq emacs-minder--state
-                      (emacs-minder--parse-json
-                       (emacs-minder-core-drag-end emacs-minder--handle)))
-                (emacs-minder--render t))))))
+                (if (and crisp is-pan)
+                    (progn
+                      (setq emacs-minder--state
+                            (emacs-minder--parse-json
+                             (emacs-minder-core-state-json emacs-minder--handle)))
+                      (set-buffer-modified-p (and (alist-get 'dirty emacs-minder--state) t))
+                      (emacs-minder--update-header))
+                  (emacs-minder--invalidate-pan-image)
+                  (setq emacs-minder--base-meta nil)
+                  (setq emacs-minder--state
+                        (emacs-minder--parse-json
+                         (emacs-minder-core-drag-end emacs-minder--handle)))
+                  (emacs-minder--render t)))))))
       began)))
 
 (defun emacs-minder--mouse-down-1 (event)
@@ -1954,6 +2241,7 @@ Return non-nil if any drag movement occurred."
         truncate-lines t
         cursor-type nil)
   (setq-local show-trailing-whitespace nil
+              line-spacing nil
               buffer-undo-list t)
   (let ((file (and (emacs-minder--backing-file)
                    (expand-file-name (emacs-minder--backing-file)))))

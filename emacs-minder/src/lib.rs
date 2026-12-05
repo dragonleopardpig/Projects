@@ -16,8 +16,9 @@ use crate::minder_io::{load_minder_file, save_minder_file};
 use crate::model::{EditCommand, MapDocument, SourceFormat};
 use crate::org_io::{load_org_file, save_org_file};
 use crate::render::{
-    drag_begin, drag_end, drag_step, pan_fast, render_full_map_png, render_viewport_png_cached,
-    zoom_fast, RenderBuffers,
+    drag_begin, drag_begin_tiled, drag_end, drag_step, drag_step_tiles, pan_fast, pan_offset,
+    render_full_map_png, render_pan_surface, render_viewport_png_cached_dpr, zoom_fast,
+    RenderBuffers,
 };
 use std::os::raw::c_int;
 use std::path::Path;
@@ -177,7 +178,7 @@ unsafe extern "C" fn subr_render_png(
 ) -> EmacsValue {
     let env = Env::from_raw(raw_env);
     if nargs < 3 {
-        return env.signal_error("emacs-minder-core-render-png requires HANDLE WIDTH HEIGHT");
+        return env.signal_error("emacs-minder-core-render-png requires HANDLE WIDTH HEIGHT [DPR]");
     }
     let slice = std::slice::from_raw_parts(args, nargs as usize);
     let sess = match env.get_user_ptr::<MinderSession>(slice[0]) {
@@ -186,16 +187,22 @@ unsafe extern "C" fn subr_render_png(
     };
     let w = env.extract_integer(slice[1]).unwrap_or(1200) as i32;
     let h = env.extract_integer(slice[2]).unwrap_or(800) as i32;
+    let dpr = if nargs >= 4 && env.is_not_nil(slice[3]) {
+        env.extract_float_or_int(slice[3]).unwrap_or(1.0)
+    } else {
+        1.0
+    };
 
-    match render_viewport_png_cached(
+    match render_viewport_png_cached_dpr(
         &mut sess.doc,
         &mut sess.assets,
         &sess.latex,
         &mut sess.bufs,
         w,
         h,
+        dpr,
     ) {
-        Ok(png) => env.make_unibyte_string(png),
+        Ok((png, _actual_dpr)) => env.make_unibyte_string(png),
         Err(e) => env.signal_error(&e),
     }
 }
@@ -592,6 +599,181 @@ unsafe extern "C" fn subr_zoom_fast(
     }
 }
 
+unsafe extern "C" fn subr_render_pan_surface(
+    raw_env: *mut EmacsEnv,
+    nargs: isize,
+    args: *mut EmacsValue,
+    _data: *mut std::ffi::c_void,
+) -> EmacsValue {
+    let env = Env::from_raw(raw_env);
+    if nargs < 4 {
+        return env.signal_error("emacs-minder-core-render-pan-surface requires HANDLE W H DPR");
+    }
+    let slice = std::slice::from_raw_parts(args, nargs as usize);
+    let sess = match env.get_user_ptr::<MinderSession>(slice[0]) {
+        Ok(s) => s,
+        Err(e) => return env.signal_error(&e),
+    };
+    let w = env.extract_integer(slice[1]).unwrap_or(1200) as i32;
+    let h = env.extract_integer(slice[2]).unwrap_or(800) as i32;
+    let dpr = env.extract_float_or_int(slice[3]).unwrap_or(1.0);
+
+    match render_pan_surface(
+        &mut sess.doc,
+        &mut sess.assets,
+        &sess.latex,
+        &mut sess.bufs,
+        w,
+        h,
+        dpr,
+    ) {
+        Ok((png, info)) => {
+            let mut items = [
+                env.make_unibyte_string(png),
+                env.make_integer(info.logical_w as i64),
+                env.make_integer(info.logical_h as i64),
+                env.make_float(info.cache_origin_x),
+                env.make_float(info.cache_origin_y),
+                env.make_float(info.scale),
+                env.make_integer(info.scene_version as i64),
+                env.make_float(info.actual_dpr),
+            ];
+            env.make_vector(&mut items)
+        }
+        Err(e) => env.signal_error(&e),
+    }
+}
+
+unsafe extern "C" fn subr_pan_offset(
+    raw_env: *mut EmacsEnv,
+    nargs: isize,
+    args: *mut EmacsValue,
+    _data: *mut std::ffi::c_void,
+) -> EmacsValue {
+    let env = Env::from_raw(raw_env);
+    if nargs < 3 {
+        return env.signal_error("emacs-minder-core-pan-offset requires HANDLE DX DY");
+    }
+    let slice = std::slice::from_raw_parts(args, nargs as usize);
+    let sess = match env.get_user_ptr::<MinderSession>(slice[0]) {
+        Ok(s) => s,
+        Err(e) => return env.signal_error(&e),
+    };
+    let dx = env.extract_float_or_int(slice[1]).unwrap_or(0.0);
+    let dy = env.extract_float_or_int(slice[2]).unwrap_or(0.0);
+    match pan_offset(&mut sess.doc, &mut sess.bufs, dx, dy) {
+        Some((ox, oy)) => {
+            let mut items = [env.make_integer(ox as i64), env.make_integer(oy as i64)];
+            env.make_vector(&mut items)
+        }
+        None => env.nil(),
+    }
+}
+
+unsafe extern "C" fn subr_drag_begin_tiled(
+    raw_env: *mut EmacsEnv,
+    nargs: isize,
+    args: *mut EmacsValue,
+    _data: *mut std::ffi::c_void,
+) -> EmacsValue {
+    let env = Env::from_raw(raw_env);
+    if nargs < 8 {
+        return env.signal_error(
+            "emacs-minder-core-drag-begin-tiled requires HANDLE KIND NODE-ID MOVE-SUBTREE W H DPR TILE-SIZE",
+        );
+    }
+    let slice = std::slice::from_raw_parts(args, nargs as usize);
+    let sess = match env.get_user_ptr::<MinderSession>(slice[0]) {
+        Ok(s) => s,
+        Err(e) => return env.signal_error(&e),
+    };
+    let kind = match env.extract_string(slice[1]) {
+        Ok(s) => s,
+        Err(e) => return env.signal_error(&e),
+    };
+    let node_id = if env.is_not_nil(slice[2]) {
+        Some(env.extract_integer(slice[2]).unwrap_or(0) as i32)
+    } else {
+        None
+    };
+    let move_subtree = env.is_not_nil(slice[3]);
+    let w = env.extract_integer(slice[4]).unwrap_or(1200) as i32;
+    let h = env.extract_integer(slice[5]).unwrap_or(800) as i32;
+    let dpr = env.extract_float_or_int(slice[6]).unwrap_or(1.0);
+    let tile_size = env.extract_integer(slice[7]).unwrap_or(256) as i32;
+
+    match drag_begin_tiled(
+        &mut sess.doc,
+        &mut sess.assets,
+        &sess.latex,
+        &mut sess.bufs,
+        &kind,
+        node_id,
+        move_subtree,
+        w,
+        h,
+        dpr,
+        tile_size,
+    ) {
+        Ok(()) => env.t(),
+        Err(e) => env.signal_error(&e),
+    }
+}
+
+unsafe extern "C" fn subr_drag_step_tiles(
+    raw_env: *mut EmacsEnv,
+    nargs: isize,
+    args: *mut EmacsValue,
+    _data: *mut std::ffi::c_void,
+) -> EmacsValue {
+    let env = Env::from_raw(raw_env);
+    if nargs < 8 {
+        return env.signal_error(
+            "emacs-minder-core-drag-step-tiles requires HANDLE DX DY WIDTH W H DPR TILE-SIZE",
+        );
+    }
+    let slice = std::slice::from_raw_parts(args, nargs as usize);
+    let sess = match env.get_user_ptr::<MinderSession>(slice[0]) {
+        Ok(s) => s,
+        Err(e) => return env.signal_error(&e),
+    };
+    let dx = env.extract_float_or_int(slice[1]).unwrap_or(0.0);
+    let dy = env.extract_float_or_int(slice[2]).unwrap_or(0.0);
+    let width = env.extract_float_or_int(slice[3]).unwrap_or(180.0);
+    let w = env.extract_integer(slice[4]).unwrap_or(1200) as i32;
+    let h = env.extract_integer(slice[5]).unwrap_or(800) as i32;
+    let dpr = env.extract_float_or_int(slice[6]).unwrap_or(1.0);
+    let tile_size = env.extract_integer(slice[7]).unwrap_or(256) as i32;
+
+    match drag_step_tiles(
+        &mut sess.doc,
+        &mut sess.assets,
+        &sess.latex,
+        &mut sess.bufs,
+        dx,
+        dy,
+        width,
+        w,
+        h,
+        dpr,
+        tile_size,
+    ) {
+        Ok(tiles) => {
+            let mut vec_items = Vec::with_capacity(tiles.len());
+            for (c, r, bytes) in tiles {
+                let mut pair = [
+                    env.make_integer(c as i64),
+                    env.make_integer(r as i64),
+                    env.make_unibyte_string(&bytes),
+                ];
+                vec_items.push(env.make_vector(&mut pair));
+            }
+            env.make_vector(&mut vec_items)
+        }
+        Err(e) => env.signal_error(&e),
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn emacs_module_init(runtime: *mut EmacsRuntime) -> c_int {
     let raw_env = ((*runtime).get_environment)(runtime);
@@ -621,9 +803,9 @@ pub unsafe extern "C" fn emacs_module_init(runtime: *mut EmacsRuntime) -> c_int 
     env.defun(
         "emacs-minder-core-render-png",
         3,
-        3,
+        4,
         subr_render_png,
-        "Render Minder HANDLE viewport WIDTH x HEIGHT into raw PNG bytes.",
+        "Render Minder HANDLE viewport WIDTH x HEIGHT [DPR] into raw PNG bytes.",
     );
     env.defun(
         "emacs-minder-core-export-png",
@@ -708,6 +890,34 @@ pub unsafe extern "C" fn emacs_module_init(runtime: *mut EmacsRuntime) -> c_int 
         8,
         subr_zoom_fast,
         "Cursor-anchored zoom on HANDLE and return fast PNG bytes.",
+    );
+    env.defun(
+        "emacs-minder-core-render-pan-surface",
+        4,
+        4,
+        subr_render_pan_surface,
+        "Render overscanned crisp pan surface on HANDLE and return metadata + PNG bytes.",
+    );
+    env.defun(
+        "emacs-minder-core-pan-offset",
+        3,
+        3,
+        subr_pan_offset,
+        "Pan HANDLE by (DX, DY) and return cached slice [OFF-X OFF-Y] or nil.",
+    );
+    env.defun(
+        "emacs-minder-core-drag-begin-tiled",
+        8,
+        8,
+        subr_drag_begin_tiled,
+        "Begin crisp tiled interactive drag session on HANDLE.",
+    );
+    env.defun(
+        "emacs-minder-core-drag-step-tiles",
+        8,
+        8,
+        subr_drag_step_tiles,
+        "Advance tiled drag session on HANDLE and return vector of [COL ROW PNG] dirty tiles.",
     );
 
     let sym = env.intern("emacs-minder-core");
@@ -1302,5 +1512,289 @@ mod tests {
         .to_vec();
         assert!(p_zoom.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!((sess.doc.scale - sc0 * 1.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_stored_png_subrect_exact() {
+        let surf = crate::ffi::CairoSurface::new_argb32(128, 96).unwrap();
+        let cr = crate::ffi::CairoContext::new(&surf).unwrap();
+        cr.clear();
+        cr.set_operator_source();
+        cr.set_rgba(1.0, 0.0, 0.0, 1.0);
+        cr.rectangle(20.0, 16.0, 24.0, 20.0);
+        cr.fill();
+        cr.set_rgba(0.0, 0.0, 1.0, 0.5);
+        cr.rectangle(44.0, 24.0, 20.0, 20.0);
+        cr.fill();
+        drop(cr);
+
+        let mut raw = Vec::new();
+        let mut idat = Vec::new();
+        let mut out = Vec::new();
+        surf.write_rect_to_png_stored_into(16, 12, 64, 48, &mut raw, &mut idat, &mut out)
+            .unwrap();
+        assert!(out.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let decoded = crate::ffi::CairoSurface::from_pixbuf_bytes(&out).unwrap();
+        assert_eq!((decoded.width, decoded.height), (64, 48));
+        // (16, 12) in source -> (0, 0) in subrect: transparent
+        assert_eq!(decoded.argb_pixel(0, 0), 0);
+        // (24, 20) in source -> (8, 8) in subrect: opaque red
+        assert_eq!(decoded.argb_pixel(8, 8), 0xffff_0000);
+        // (50, 30) in source -> (34, 18) in subrect: ~50% translucent blue
+        let blue_px = decoded.argb_pixel(34, 18);
+        let a = (blue_px >> 24) & 0xff;
+        let b = blue_px & 0xff;
+        assert!((126..=129).contains(&a), "expected alpha ~128, got {a}");
+        assert!((126..=129).contains(&b), "expected premul blue ~128, got {b}");
+    }
+
+    #[test]
+    fn test_pan_surface_and_pan_offset() {
+        let mut sess = MinderSession::from_doc(MapDocument::new_empty());
+        for i in 0..4 {
+            apply_command(
+                &mut sess.doc,
+                EditCommand::AddChild {
+                    parent_id: Some(0),
+                    text: Some(format!("Pan Child {i}")),
+                },
+            )
+            .unwrap();
+        }
+        apply_command(&mut sess.doc, EditCommand::ZoomReset).unwrap();
+
+        let (png, info) = crate::render::render_pan_surface(
+            &mut sess.doc,
+            &mut sess.assets,
+            &sess.latex,
+            &mut sess.bufs,
+            800,
+            600,
+            1.0,
+        )
+        .unwrap();
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(info.logical_w > 800);
+        assert!(info.logical_h > 600);
+        let dec = crate::ffi::CairoSurface::from_pixbuf_bytes(png).unwrap();
+        assert_eq!((dec.width, dec.height), (info.logical_w, info.logical_h));
+
+        let (ox0, oy0) =
+            crate::render::pan_offset(&mut sess.doc, &mut sess.bufs, 0.0, 0.0).unwrap();
+        let (ox1, oy1) =
+            crate::render::pan_offset(&mut sess.doc, &mut sess.bufs, 40.0, -30.0).unwrap();
+        assert_eq!(ox1 - ox0, 40);
+        assert_eq!(oy1 - oy0, -30);
+
+        // Moving past overscan boundary returns None
+        assert!(crate::render::pan_offset(&mut sess.doc, &mut sess.bufs, 5000.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn test_tiled_drag_dirty_subset_and_large_subtree() {
+        let mut sess = MinderSession::from_doc(MapDocument::new_empty());
+        apply_command(
+            &mut sess.doc,
+            EditCommand::AddChild {
+                parent_id: Some(0),
+                text: Some("Draggable Child".into()),
+            },
+        )
+        .unwrap();
+        let cid = sess.doc.selected_node.unwrap();
+        apply_command(
+            &mut sess.doc,
+            EditCommand::AddChild {
+                parent_id: Some(cid),
+                text: Some("Grandchild".into()),
+            },
+        )
+        .unwrap();
+        apply_command(&mut sess.doc, EditCommand::SelectNode { id: cid }).unwrap();
+        apply_command(&mut sess.doc, EditCommand::ZoomReset).unwrap();
+
+        crate::render::drag_begin_tiled(
+            &mut sess.doc,
+            &mut sess.assets,
+            &sess.latex,
+            &mut sess.bufs,
+            "move",
+            Some(cid),
+            true,
+            1280,
+            800,
+            1.0,
+            256,
+        )
+        .unwrap();
+        let tiles = crate::render::drag_step_tiles(
+            &mut sess.doc,
+            &mut sess.assets,
+            &sess.latex,
+            &mut sess.bufs,
+            24.0,
+            16.0,
+            0.0,
+            1280,
+            800,
+            1.0,
+            256,
+        )
+        .unwrap();
+        // 1280x800 with 256px tiles = 5 * 4 = 20 total tiles; dirty subset must be much smaller
+        assert!(!tiles.is_empty() && tiles.len() < 20, "tiles.len() = {}", tiles.len());
+        for (col, row, bytes) in &tiles {
+            assert!((0..5).contains(col));
+            assert!((0..4).contains(row));
+            let dec = crate::ffi::CairoSurface::from_pixbuf_bytes(bytes).unwrap();
+            assert!(dec.width <= 256 && dec.height <= 256);
+        }
+        crate::render::drag_end(
+            &mut sess.doc,
+            &mut sess.assets,
+            &sess.latex,
+            &mut sess.bufs,
+        );
+
+        // Verify shift_subtree shifts tree_bbox and hitboxes alongside posx/posy
+        let before_tb = sess.doc.nodes[&cid].tree_bbox.clone();
+        let before_fb = sess.doc.nodes[&cid].fold_bbox.clone();
+        let before_rb = sess.doc.nodes[&cid].resizer_bbox.clone();
+        crate::layout::shift_subtree(&mut sess.doc, cid, 50.0, -25.0);
+        assert!((sess.doc.nodes[&cid].tree_bbox.x - (before_tb.x + 50.0)).abs() < 1e-6);
+        assert!((sess.doc.nodes[&cid].tree_bbox.y - (before_tb.y - 25.0)).abs() < 1e-6);
+        assert!((sess.doc.nodes[&cid].fold_bbox.x - (before_fb.x + 50.0)).abs() < 1e-6);
+        assert!((sess.doc.nodes[&cid].resizer_bbox.x - (before_rb.x + 50.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_undo_preserves_emacs_dynamic_theme() {
+        let mut sess = MinderSession::from_doc(MapDocument::new_empty());
+        apply_command(
+            &mut sess.doc,
+            EditCommand::SetEmacsColors {
+                bg: "#10141c".into(),
+                fg: "#e5e9f0".into(),
+                accent: "#88c0d0".into(),
+                selection_bg: "#4c566a".into(),
+                selection_fg: "#eceff4".into(),
+                branch_colors: vec!["#bf616a".into(), "#a3be8c".into()],
+            },
+        )
+        .unwrap();
+        assert_eq!(sess.doc.theme_name, "emacs_dynamic");
+        assert!(sess.doc.theme.background.is_dark());
+
+        apply_command(
+            &mut sess.doc,
+            EditCommand::AddChild {
+                parent_id: Some(0),
+                text: Some("Temporary Node".into()),
+            },
+        )
+        .unwrap();
+        assert!(sess.doc.undo());
+        assert_eq!(sess.doc.theme_name, "emacs_dynamic");
+        assert_eq!(
+            sess.doc.theme.background,
+            Rgba::from_hex_or_name("#10141c").unwrap()
+        );
+        assert_eq!(
+            sess.doc.theme.foreground,
+            Rgba::from_hex_or_name("#e5e9f0").unwrap()
+        );
+    }
+
+    #[test]
+    fn test_minder_roundtrip_preserves_groups_ideas_stickers_nodelinks() {
+        let xml = r##"<?xml version="1.0"?>
+<minder version="2.0.9" parent-etag="" etag="1">
+  <theme name="default" label="Light"/>
+  <nodes>
+    <node id="0" posx="0" posy="0" width="120" height="36" side="right">
+      <nodename><text data="Root"/></nodename>
+      <nodelink id="9" doc="other.minder" url="https://example.com/ref"/>
+    </node>
+    <node id="1" posx="220" posy="0" width="120" height="36" side="right">
+      <nodename><text data="Leaf"/></nodename>
+    </node>
+  </nodes>
+  <groups>
+    <group color="#ff0000">
+      <node id="0"/>
+      <node id="1"/>
+      <groupnote>Cluster Alpha</groupnote>
+    </group>
+  </groups>
+  <connections/>
+  <stickers>
+    <sticker name="star" posx="10" posy="20"/>
+  </stickers>
+  <nodelinks id="2">
+    <nodelink id="9" fname="other.minder" title="Ref"/>
+  </nodelinks>
+  <ideas>
+    <idea text="Brainstorm item"/>
+  </ideas>
+</minder>
+"##;
+        let doc = load_minder_bytes(xml.as_bytes(), None).unwrap();
+        assert_eq!(doc.groups.len(), 1);
+        assert_eq!(doc.groups[0].nodes, vec![0, 1]);
+        assert_eq!(doc.groups[0].note, "Cluster Alpha");
+        assert_eq!(doc.braindump, vec!["Brainstorm item"]);
+        assert!(doc.nodes[&0].node_link.is_some());
+        assert!(doc.raw_stickers_xml.is_some());
+        assert!(doc.raw_nodelinks_xml.is_some());
+
+        let saved_xml = crate::minder_io::serialize_minder_xml(&doc);
+        let reloaded = load_minder_bytes(saved_xml.as_bytes(), None).unwrap();
+        assert_eq!(reloaded.groups.len(), 1);
+        assert_eq!(reloaded.groups[0].nodes, vec![0, 1]);
+        assert_eq!(reloaded.groups[0].note, "Cluster Alpha");
+        assert_eq!(reloaded.braindump, vec!["Brainstorm item"]);
+        let nl = reloaded.nodes[&0].node_link.as_ref().unwrap();
+        assert_eq!(nl.id, 9);
+        assert_eq!(nl.doc, "other.minder");
+        assert_eq!(nl.url, "https://example.com/ref");
+        assert!(reloaded
+            .raw_stickers_xml
+            .as_deref()
+            .unwrap()
+            .contains("star"));
+        assert!(reloaded
+            .raw_nodelinks_xml
+            .as_deref()
+            .unwrap()
+            .contains("other.minder"));
+    }
+
+    #[test]
+    fn test_hit_test_topmost_overlapping_node() {
+        let mut sess = MinderSession::from_doc(MapDocument::new_empty());
+        apply_command(
+            &mut sess.doc,
+            EditCommand::AddChild {
+                parent_id: Some(0),
+                text: Some("Top Node".into()),
+            },
+        )
+        .unwrap();
+        let cid = sess.doc.selected_node.unwrap();
+        crate::render::prepare_document_for_render(&mut sess.doc, &mut sess.assets, &sess.latex);
+        let rx = sess.doc.nodes[&0].posx;
+        let ry = sess.doc.nodes[&0].posy;
+        if let Some(c) = sess.doc.nodes.get_mut(&cid) {
+            c.posx = rx;
+            c.posy = ry;
+        }
+        apply_command(&mut sess.doc, EditCommand::SelectClear).unwrap();
+        apply_command(&mut sess.doc, EditCommand::ZoomReset).unwrap();
+        let sx = (rx + 15.0 - sess.doc.origin_x) * sess.doc.scale;
+        let sy = (ry + 12.0 - sess.doc.origin_y) * sess.doc.scale;
+        let hit = hit_test(&sess.doc, sx, sy);
+        assert_eq!(hit.kind, "node");
+        assert_eq!(hit.node_id, Some(cid));
     }
 }

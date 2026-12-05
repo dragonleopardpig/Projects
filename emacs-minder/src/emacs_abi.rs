@@ -132,6 +132,14 @@ impl Env {
         unsafe { ((*self.ptr).make_integer)(self.ptr, n) }
     }
 
+    pub fn make_float(&self, f: f64) -> EmacsValue {
+        unsafe { ((*self.ptr).make_float)(self.ptr, f) }
+    }
+
+    pub fn make_vector(&self, items: &mut [EmacsValue]) -> EmacsValue {
+        self.funcall("vector", items)
+    }
+
     pub fn extract_float_or_int(&self, val: EmacsValue) -> Result<f64, String> {
         let f = unsafe { ((*self.ptr).extract_float)(self.ptr, val) };
         if !self.has_non_local_exit() {
