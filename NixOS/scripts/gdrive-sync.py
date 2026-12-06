@@ -192,22 +192,64 @@ class RcloneOps:
                 return p
         return "rclone"
 
+    @staticmethod
+    def _drive_mount_id(remote: str, mount_point: Path) -> str | None:
+        """Check the mount table without accessing a possibly stalled FUSE path."""
+        escapes = str.maketrans({" ": r"\040", "\t": r"\011", "\n": r"\012", "\\": r"\134"})
+        target = str(mount_point).translate(escapes)
+        source = f"{remote}:".translate(escapes)
+        matches = []
+        for line in Path("/proc/self/mountinfo").read_text().splitlines():
+            before, _, after = line.partition(" - ")
+            fields = before.split()
+            if len(fields) > 4 and fields[4] == target:
+                matches.append((fields[0], fields[3], after.split()[:2]))
+        if len(matches) == 1:
+            mount_id, root, device = matches[0]
+            if root == "/" and device == ["fuse.rclone", source]:
+                return mount_id
+        return None
+
     @classmethod
-    def list_remote_folders(cls, target: str) -> list[str]:
-        """List the immediate directories at an rclone remote path."""
-        result = subprocess.run(
-            [cls.rclone_bin(), "lsjson", "--dirs-only", "--no-modtime", "--no-mimetype",
-             "--contimeout", "5s", "--timeout", "10s", "--retries", "1",
-             "--low-level-retries", "1",
-             "--", target],
-            capture_output=True, text=True, encoding="utf-8", timeout=20,
+    def _list_folders(cls, target: str, timeout: int) -> list[str]:
+        command = [
+            cls.rclone_bin(), "lsjson", "--dirs-only", "--no-modtime", "--no-mimetype",
+            "--contimeout", "5s", "--timeout", "10s", "--retries", "1",
+            "--low-level-retries", "1", "--", target,
+        ]
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
         )
-        if result.returncode:
-            error = result.stderr.strip()
+        try:
+            output, error = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.stdout.close()
+            process.stderr.close()
+            # Waiting here can block even after SIGKILL if a FUSE request has stalled.
+            process.poll()
+            raise
+        if process.returncode:
+            error = error.strip()
             if "rateLimitExceeded" in error or "Quota exceeded" in error:
-                raise RuntimeError("Google Drive's API quota was exceeded. Try again shortly.")
+                raise RuntimeError("Google Drive is rate-limiting folder requests. Try again shortly.")
             raise RuntimeError(error or "rclone could not list the folder.")
-        return sorted((item["Name"] for item in json.loads(result.stdout) or []), key=str.casefold)
+        return sorted((item["Name"] for item in json.loads(output) or []), key=str.casefold)
+
+    @classmethod
+    def list_remote_folders(cls, remote: str, folder: str, mount_point: str) -> list[str]:
+        """Reuse a matching Drive mount's directory cache before querying the API."""
+        mount = Path(mount_point).expanduser().absolute()
+        if not folder or all(part and part not in (".", "..") for part in folder.split("/")):
+            try:
+                mount_id = cls._drive_mount_id(remote, mount)
+                if mount_id:
+                    folders = cls._list_folders(str(mount / folder), timeout=3)
+                    if cls._drive_mount_id(remote, mount) == mount_id:
+                        return folders
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+                pass
+        return cls._list_folders(f"{remote}:{folder}", timeout=20)
 
     @staticmethod
     def fusermount_bin() -> str:
@@ -812,7 +854,7 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
 
             def worker():
                 try:
-                    folders = RcloneOps.list_remote_folders(f"{remote}:{folder}")
+                    folders = RcloneOps.list_remote_folders(remote, folder, mount_point)
                 except subprocess.TimeoutExpired:
                     GLib.idle_add(self.show_folders, [], "Google Drive took too long to respond.")
                 except (OSError, ValueError, RuntimeError) as error:
