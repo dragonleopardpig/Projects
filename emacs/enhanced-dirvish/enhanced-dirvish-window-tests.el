@@ -233,6 +233,56 @@ sidebar (28 -> 14 columns), because the split halved the whole browser."
             (should (= (window-total-width sidebar) sidebar-width))
             (delete-window other)))))))
 
+(ert-deftest enhanced-dirvish-test-window-f3-after-focusing-parent-column ()
+  "Focusing an auxiliary column must leave F3's split pane identifiable."
+  (enhanced-dirvish-window-test--with-browser 'list
+    (ignore group pane)
+    (execute-kbd-macro [f3])
+    (enhanced-dirvish-open-location (expand-file-name "literature" directory))
+    (enhanced-dirvish-switch-view-mode 'columns)
+    (let* ((extra (selected-window))
+           (owner (enhanced-dirvish-active-pane))
+           (parent (cl-find 'parent (window-list nil 'nomini)
+                            :key (lambda (window)
+                                   (window-parameter window 'enhanced-dirvish-window-role)))))
+      (should (window-live-p parent))
+      (select-window parent)
+      (enhanced-dirvish-panes--on-window-selection-change)
+      (should (eq (enhanced-dirvish-pane-state-window owner) extra))
+      (select-window extra)
+      ;; Recover a stale reference from a session that already hit the bug.
+      (setf (enhanced-dirvish-pane-state-window owner) parent)
+      (execute-kbd-macro [f3])
+      (should (eq (selected-window) main))
+      (should-not (window-live-p extra))
+      (should-not (window-live-p parent))
+      (should-not (enhanced-dirvish-split-active-p))
+      (should (equal (file-name-as-directory (expand-file-name "literature" directory))
+                     (file-name-as-directory default-directory)))
+      (dotimes (_ 2)
+        (execute-kbd-macro [f3])
+        (should (= 2 (cl-count-if #'enhanced-dirvish-windows--browser-p (window-list nil 'nomini))))
+        (execute-kbd-macro [f3])
+        (should (= 1 (cl-count-if #'enhanced-dirvish-windows--browser-p (window-list nil 'nomini))))))))
+
+(ert-deftest enhanced-dirvish-test-window-f3-closes-duplicate-extra-panes ()
+  "Closing a cascade of extra panes leaves an unrelated editor window open."
+  (enhanced-dirvish-window-test--with-browser 'list
+    (ignore group pane)
+    (let ((editor (split-window-below)))
+      (set-window-buffer editor (get-buffer "*scratch*"))
+      (execute-kbd-macro [f3])
+      (let* ((extra (selected-window))
+             (owner (enhanced-dirvish-active-pane))
+             (duplicate (split-window-right)))
+        (enhanced-dirvish-windows--tag duplicate nil 'index owner)
+        (execute-kbd-macro [f3])
+        (should (eq (selected-window) main))
+        (should (window-live-p editor))
+        (should-not (window-live-p extra))
+        (should-not (window-live-p duplicate))
+        (should-not (enhanced-dirvish-split-active-p))))))
+
 (ert-deftest enhanced-dirvish-test-window-standard-splits-contain-columns ()
   "C-x 2/3 leave all browser windows together and preserve navigation."
   (enhanced-dirvish-window-test--with-browser 'columns

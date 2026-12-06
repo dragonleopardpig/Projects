@@ -29,6 +29,7 @@
 (declare-function enhanced-dirvish-filter--set-query "enhanced-dirvish-search" (query))
 (declare-function enhanced-dirvish-windows-display-sidebar "enhanced-dirvish-windows" (buffer width))
 (declare-function enhanced-dirvish-windows-display-terminal "enhanced-dirvish-windows" (main height pane))
+(declare-function enhanced-dirvish-windows--browser-p "enhanced-dirvish-windows" (window))
 (declare-function enhanced-dirvish-windows--delete "enhanced-dirvish-windows" (window))
 (declare-function enhanced-dirvish-windows--reconcile "enhanced-dirvish-windows" (&optional frame))
 (declare-function enhanced-dirvish-file-manager-keys-for "enhanced-dirvish-keys" (command))
@@ -187,7 +188,7 @@
       (let* ((tab (enhanced-dirvish-active-tab))
              (id (enhanced-dirvish-pane-state-id matched))
              (changed (/= (enhanced-dirvish-tab-state-active-pane tab) id)))
-        (unless (eq (window-parameter w 'enhanced-dirvish-window-role) 'terminal)
+        (unless (memq (window-parameter w 'enhanced-dirvish-window-role) '(parent terminal))
           (setf (enhanced-dirvish-pane-state-window matched) w))
         (when changed
           (setf (enhanced-dirvish-tab-state-active-pane tab) id)
@@ -490,18 +491,20 @@ Esc to cancel): Emacs would otherwise freeze on its first look inside."
 
 ;;;; Split Extra Pane Controls (F3 / F6)
 
+(defun enhanced-dirvish-panes--index-windows (pane)
+  "Return PANE's browser windows on this frame."
+  (when pane
+    (cl-remove-if-not
+     (lambda (window)
+       (and (eq (window-parameter window 'enhanced-dirvish-window-role) 'index)
+            (eq (window-parameter window 'enhanced-dirvish-window-pane) pane)
+            (enhanced-dirvish-windows--browser-p window)))
+     (window-list nil 'nomini))))
+
 (defun enhanced-dirvish-panes--extra-shown-p (tab)
-  "Return non-nil when split TAB's extra pane is on screen.
-A split tab can have only pane 1 shown, for example after its extra
-pane's window was deleted; F3 must then open the extra pane, not close it."
-  (let* ((p1 (enhanced-dirvish-tab-state-pane1 tab))
-         (p2 (enhanced-dirvish-tab-state-pane2 tab))
-         (w2 (and p2 (enhanced-dirvish-pane-state-window p2))))
-    (and (enhanced-dirvish-tab-state-split-p tab)
-         (window-live-p w2)
-         (eq (window-frame w2) (selected-frame))
-         (not (eq w2 (and p1 (enhanced-dirvish-pane-state-window p1))))
-         (enhanced-dirvish-panes--valid-main-window-p w2))))
+  "Return split TAB's visible extra browser window, or nil."
+  (and (enhanced-dirvish-tab-state-split-p tab)
+       (car (enhanced-dirvish-panes--index-windows (enhanced-dirvish-tab-state-pane2 tab)))))
 
 (defun enhanced-dirvish-panes--open-extra (tab &optional window)
   "Show TAB's extra pane in WINDOW, or in a new window beside pane 1.
@@ -524,13 +527,11 @@ becomes the active pane.  Return its window."
 
 (defun enhanced-dirvish-panes--focus-pane (tab id)
   "Select TAB's pane ID (falling back to pane 1) and make it active."
-  (let* ((p2 (and (eql id 2) (enhanced-dirvish-panes--extra-shown-p tab)
-                  (enhanced-dirvish-tab-state-pane2 tab)))
-         (pane (or p2 (enhanced-dirvish-tab-state-pane1 tab)))
-         (w (enhanced-dirvish-pane-state-window pane)))
+  (let* ((w2 (and (eql id 2) (enhanced-dirvish-panes--extra-shown-p tab)))
+         (w (or w2 (enhanced-dirvish-pane-state-window (enhanced-dirvish-tab-state-pane1 tab)))))
     (when (window-live-p w)
       (select-window w))
-    (setf (enhanced-dirvish-tab-state-active-pane tab) (enhanced-dirvish-pane-state-id pane))
+    (setf (enhanced-dirvish-tab-state-active-pane tab) (if w2 2 1))
     (force-mode-line-update t)
     (enhanced-dirvish-sidebar-refresh)))
 
@@ -547,8 +548,7 @@ active tab has no use for closes.  Focus goes to the tab's active pane."
          (focus (enhanced-dirvish-tab-state-active-pane tab))
          (prev (or old tab))
          (old-p1 (enhanced-dirvish-tab-state-pane1 prev))
-         (w2 (and (enhanced-dirvish-panes--extra-shown-p prev)
-                  (enhanced-dirvish-pane-state-window (enhanced-dirvish-tab-state-pane2 prev))))
+         (w2 (enhanced-dirvish-panes--extra-shown-p prev))
          (w1 (let ((w (and old-p1 (enhanced-dirvish-pane-state-window old-p1))))
                (if (and (enhanced-dirvish-panes--valid-main-window-p w) (not (eq w w2)))
                    w
@@ -571,31 +571,34 @@ active tab has no use for closes.  Focus goes to the tab's active pane."
   "Toggle Nemo-style Extra Split Pane (`F3').
 Closing the extra pane while focused promotes its location & view into Pane 1."
   (interactive)
-  (let ((tab (enhanced-dirvish-active-tab)))
-    (if (enhanced-dirvish-panes--extra-shown-p tab)
-        ;; Close split
-        (let* ((was-p2 (= (enhanced-dirvish-tab-state-active-pane tab) 2))
-               (p1 (enhanced-dirvish-tab-state-pane1 tab))
-               (p2 (enhanced-dirvish-tab-state-pane2 tab))
-               (keep-dir (if (and was-p2 p2)
-                             (enhanced-dirvish-pane-state-dir p2)
-                           (enhanced-dirvish-pane-state-dir p1))))
-          (when (and p2 (window-live-p (enhanced-dirvish-pane-state-window p2))
-                     (not (one-window-p t)))
-            (delete-window (enhanced-dirvish-pane-state-window p2)))
+  (let* ((tab (enhanced-dirvish-active-tab))
+         (p1 (enhanced-dirvish-tab-state-pane1 tab))
+         (p2 (enhanced-dirvish-tab-state-pane2 tab))
+         (extras (enhanced-dirvish-panes--index-windows p2))
+         (primary (car (enhanced-dirvish-panes--index-windows p1)))
+         ;; If only pane 2's windows remain, keep one to become pane 1.
+         (keep (or primary (car extras)))
+         (close (if primary extras (cdr extras))))
+    (if close
+        (let* ((focused (enhanced-dirvish-panes--pane-for-window (selected-window)))
+               (keep-dir (enhanced-dirvish-pane-state-dir (if (eq focused p2) p2 p1))))
+          (dolist (window close)
+            (when (window-live-p window)
+              (delete-window window)))
           (setf (enhanced-dirvish-tab-state-split-p tab) nil
                 (enhanced-dirvish-tab-state-active-pane tab) 1
-                (enhanced-dirvish-pane-state-dir p1) keep-dir)
-          (when (window-live-p (enhanced-dirvish-pane-state-window p1))
-            (select-window (enhanced-dirvish-pane-state-window p1)))
+                (enhanced-dirvish-pane-state-window p1) keep
+                (enhanced-dirvish-pane-state-window p2) nil)
+          (set-window-parameter keep 'enhanced-dirvish-window-pane p1)
+          (select-window keep)
           (enhanced-dirvish-open-location keep-dir)
           (message "Closed split pane"))
       ;; Open split: ensure Pane 1 owns current window, split horizontally for Pane 2
       (let* ((cur-dir (or (bound-and-true-p enhanced-dirvish-view-directory)
                           (dirvish-prop :root)
                           default-directory))
-             (p1 (or (enhanced-dirvish-tab-state-pane1 tab) (make-enhanced-dirvish-pane-state :id 1 :dir cur-dir)))
-             (p2 (or (enhanced-dirvish-tab-state-pane2 tab) (make-enhanced-dirvish-pane-state :id 2 :dir cur-dir))))
+             (p1 (or p1 (make-enhanced-dirvish-pane-state :id 1 :dir cur-dir)))
+             (p2 (or p2 (make-enhanced-dirvish-pane-state :id 2 :dir cur-dir))))
         ;; Flatten Dirvish miller layout cleanly so two equal panes fit comfortably side by side
         (enhanced-dirvish--flatten-layout)
         (setf (enhanced-dirvish-pane-state-dir p1) cur-dir
@@ -603,6 +606,7 @@ Closing the extra pane while focused promotes its location & view into Pane 1."
               (enhanced-dirvish-pane-state-window p1) (selected-window)
               (enhanced-dirvish-tab-state-pane1 tab) p1
               (enhanced-dirvish-tab-state-pane2 tab) p2)
+        (set-window-parameter (selected-window) 'enhanced-dirvish-window-pane p1)
         (enhanced-dirvish-panes--open-extra tab)
         (force-mode-line-update t)
         (message "%s" (substitute-command-keys
