@@ -214,6 +214,6 @@ in
   # `// { passthru.gproLed = ...; }` only makes `.passthru.gproLed`).
   passthru = (old.passthru or { }) // {
     gproLed = gproLedSioyek;
-    inherit gproSioyekApply;
+    inherit gproSioyekApply solaarSioyek;
   };
 })
