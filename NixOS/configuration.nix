@@ -282,7 +282,7 @@ in
     plymouth.logo = "${./assets/nix-snowflake-rainbow.png}";
   };
 
-    # Boot console mode
+  # Boot console mode
   boot.loader = {
     systemd-boot.consoleMode = "max";
     systemd-boot.enable = false;
@@ -292,11 +292,14 @@ in
     grub.efiSupport = true;
     efi.canTouchEfiVariables = true;
     efi.efiSysMountPoint = "/boot";
-    grub2-theme = {
-      enable = true;
-      theme = "stylish";
-      footer = true;
-    };
+  };
+
+  custom.grubTheme = {
+    enable = true;
+    screen = lib.mkDefault "2k";
+    icon = "white";
+    footer = true;
+    wallpapers = [ "stylish" "tela" "vimix" "whitesur" ];
   };
 
   services.udev.extraRules = ''

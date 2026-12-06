@@ -49,7 +49,7 @@ NixOS/
 
 ### System (configuration.nix)
 
-**Boot**: Latest kernel, GRUB with grub2-themes (stylish), Plymouth splash screen (rainbow Nix snowflake)
+**Boot**: Latest kernel, GRUB with 2K `grub2-themes` (`modules/grub-theme.nix` — high-DPI UEFI `gfxmode` list and per-boot cycling across `stylish`, `tela`, `vimix`, `whitesur` via `grub-wallpaper-cycle.service`), Plymouth splash screen (rainbow Nix snowflake)
 
 **Desktop**: Hyprland compositor with UWSM session manager, SDDM login screen (`sddm-astronaut-theme`, random variant per boot via `sddm-random-theme.service` — pulls one of the 10 bundled `Themes/*.conf` and rewrites `metadata.desktop` in `/var/lib/sddm/themes/` before SDDM starts). The Umbriel session runs without Xwayland: X11-only apps start through `x11-run`, which runs an X server only while one of them is open (`modules/x11-on-demand.nix`)
 

@@ -72,7 +72,7 @@
     nixpkgs-legacy.url = "github:nixos/nixpkgs/1c3fe55ad329cbcb28471bb30f05c9827f724c76";
   };
 
-  outputs = inputs@{ nixpkgs, grub2-themes, home-manager, disko, ... }:
+  outputs = inputs@{ nixpkgs, home-manager, disko, ... }:
     let
       # Our patches and overrides on nixpkgs packages.
       patchOverlay = final: prev: {
@@ -634,7 +634,7 @@
           disko.nixosModules.disko
           inputs.impermanence.nixosModules.impermanence
           ./modules/impermanence.nix
-          grub2-themes.nixosModules.default
+          ./modules/grub-theme.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "bak";
@@ -717,6 +717,90 @@
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
       };
+      # GRUB theme assets (2K, minimal fonts) and grub-wallpaper cycling logic.
+      checks.x86_64-linux.grub-wallpaper =
+        let
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          m90Cfg = inputs.self.nixosConfigurations.M90aPro.config;
+          themeDir = m90Cfg.boot.loader.grub.theme;
+          grubWallpaper = pkgs.lib.findFirst
+            (p: (p.name or "") == "grub-wallpaper")
+            (throw "grub-wallpaper package missing from M90aPro environment.systemPackages")
+            m90Cfg.environment.systemPackages;
+        in
+        pkgs.runCommand "grub-wallpaper-checked" {
+          nativeBuildInputs = [ pkgs.file pkgs.gnugrep pkgs.diffutils pkgs.findutils ];
+        } ''
+          set -euo pipefail
+          gw="${grubWallpaper}/bin/grub-wallpaper"
+          test -x "$gw"
+
+          # 1. Verify bundled 2K wallpapers and baseline JPEGs
+          for f in 00-stylish.jpg 01-tela.jpg 02-vimix.jpg 03-whitesur.jpg; do
+            test -f "${themeDir}/backgrounds/$f"
+            info=$(file -b "${themeDir}/backgrounds/$f")
+            echo "$f: $info"
+            echo "$info" | grep -q "JPEG image data"
+            echo "$info" | grep -q "baseline"
+            echo "$info" | grep -q "2560x1440"
+          done
+
+          # 2. Verify theme.txt fonts and minimal .pf2 font set (no unifont)
+          grep -q "DejaVu Sans Regular 24" "${themeDir}/theme.txt"
+          grep -q "Terminus Regular 18" "${themeDir}/theme.txt"
+          test -f "${themeDir}/dejavu_sans_24.pf2"
+          test -f "${themeDir}/terminus-18.pf2"
+          test -z "$(find "${themeDir}" -maxdepth 1 -name 'unifont-*.pf2')"
+
+          # 3. Exercise grub-wallpaper CLI in a temporary boot dir
+          fakeboot="$TMPDIR/fakeboot"
+          mkdir -p "$fakeboot"
+          cp -r --no-preserve=mode,ownership "${themeDir}" "$fakeboot/theme"
+
+          "$gw" sync --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "0"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/00-stylish.jpg"
+
+          "$gw" next --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "1"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/01-tela.jpg"
+
+          "$gw" next --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "2"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/02-vimix.jpg"
+
+          "$gw" next --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "3"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/03-whitesur.jpg"
+
+          "$gw" next --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "0"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/00-stylish.jpg"
+
+          "$gw" set whitesur --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "3"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/03-whitesur.jpg"
+
+          cp --no-preserve=mode,ownership "$fakeboot/theme/backgrounds/00-stylish.jpg" "$fakeboot/theme/background.jpg"
+          "$gw" sync --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "3"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/03-whitesur.jpg"
+
+          printf 'garbage\n' > "$fakeboot/grub/wallpaper-index"
+          "$gw" sync --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "0"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/00-stylish.jpg"
+
+          "$gw" next --boot-dir "$fakeboot"
+          test "$(cat "$fakeboot/grub/wallpaper-index")" = "1"
+          cmp -s "$fakeboot/theme/background.jpg" "$fakeboot/theme/backgrounds/01-tela.jpg"
+
+          status_out=$("$gw" status --boot-dir "$fakeboot")
+          echo "$status_out"
+          echo "$status_out" | grep -q "tela"
+
+          touch "$out"
+        '';
 
       # X299 Desktop (external SSD clone); btrfs since 2026-11-22 (hosts/X299-SSD/MIGRATE.md)
       nixosConfigurations.X299-SSD = mkSystem ./hosts/X299-SSD;
