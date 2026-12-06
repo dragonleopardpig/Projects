@@ -192,6 +192,23 @@ class RcloneOps:
                 return p
         return "rclone"
 
+    @classmethod
+    def list_remote_folders(cls, target: str) -> list[str]:
+        """List the immediate directories at an rclone remote path."""
+        result = subprocess.run(
+            [cls.rclone_bin(), "lsjson", "--dirs-only", "--no-modtime", "--no-mimetype",
+             "--contimeout", "5s", "--timeout", "10s", "--retries", "1",
+             "--low-level-retries", "1",
+             "--", target],
+            capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+        if result.returncode:
+            error = result.stderr.strip()
+            if "rateLimitExceeded" in error or "Quota exceeded" in error:
+                raise RuntimeError("Google Drive's API quota was exceeded. Try again shortly.")
+            raise RuntimeError(error or "rclone could not list the folder.")
+        return sorted((item["Name"] for item in json.loads(result.stdout) or []), key=str.casefold)
+
     @staticmethod
     def fusermount_bin() -> str:
         for candidate in ["/run/wrappers/bin/fusermount3", "fusermount3", "/run/wrappers/bin/fusermount", "fusermount"]:
@@ -719,6 +736,104 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
     mount_point = config_mgr.data.get("mount_point", str(DEFAULT_MOUNT_POINT))
     remote = config_mgr.data.get("remote", "gdrive")
 
+    class DriveFolderDialog(Gtk.Dialog):
+        def __init__(self, parent):
+            super().__init__(title="Choose a Google Drive folder", transient_for=parent, modal=True)
+            self.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Select Folder", Gtk.ResponseType.OK)
+            self.set_default_size(520, 380)
+            self.set_border_width(12)
+            self.folder = ""
+            self.ready = False
+            self.closed = False
+            self.connect("destroy", self.on_destroy)
+
+            content = self.get_content_area()
+            content.set_spacing(8)
+            navigation = Gtk.Box(spacing=8)
+            self.up_button = Gtk.Button(label="Up")
+            self.up_button.connect("clicked", lambda _: self.load(self.folder.rpartition("/")[0]))
+            navigation.pack_start(self.up_button, False, False, 0)
+            self.location = Gtk.Label(xalign=0)
+            self.location.set_line_wrap(True)
+            navigation.pack_start(self.location, True, True, 0)
+            self.open_button = Gtk.Button(label="Open")
+            self.open_button.connect("clicked", self.open_selected)
+            navigation.pack_end(self.open_button, False, False, 0)
+            content.pack_start(navigation, False, False, 0)
+
+            self.folders = Gtk.ListStore(str)
+            self.tree = Gtk.TreeView(model=self.folders, headers_visible=False)
+            self.tree.append_column(Gtk.TreeViewColumn("Folder", Gtk.CellRendererText(), text=0))
+            self.tree.connect("row-activated", self.open_selected)
+            self.selection = self.tree.get_selection()
+            self.selection.connect("changed", self.update_buttons)
+            scroll = Gtk.ScrolledWindow()
+            scroll.add(self.tree)
+            content.pack_start(scroll, True, True, 0)
+
+            self.status = Gtk.Label(xalign=0)
+            self.status.set_line_wrap(True)
+            message = Gtk.Box(spacing=8)
+            message.pack_start(self.status, True, True, 0)
+            self.retry_button = Gtk.Button(label="Retry", no_show_all=True)
+            self.retry_button.connect("clicked", lambda _: self.load(self.folder))
+            message.pack_end(self.retry_button, False, False, 0)
+            content.pack_start(message, False, False, 0)
+            self.show_all()
+            self.load("")
+
+        def on_destroy(self, _dialog):
+            self.closed = True
+
+        def target_folder(self):
+            model, row = self.selection.get_selected()
+            if row is None:
+                return self.folder
+            return f"{self.folder}/{model[row][0]}" if self.folder else model[row][0]
+
+        def update_buttons(self, _selection=None):
+            selected = self.selection.get_selected()[1] is not None
+            self.open_button.set_sensitive(self.ready and selected)
+            self.set_response_sensitive(Gtk.ResponseType.OK, self.ready and bool(self.target_folder()))
+
+        def open_selected(self, *_args):
+            if self.ready and self.selection.get_selected()[1] is not None:
+                self.load(self.target_folder())
+
+        def load(self, folder):
+            self.folder = folder
+            self.ready = False
+            self.location.set_text(f"My Drive / {folder}" if folder else "My Drive")
+            self.status.set_text("Loading folders…")
+            self.retry_button.hide()
+            self.folders.clear()
+            self.up_button.set_sensitive(False)
+            self.update_buttons()
+
+            def worker():
+                try:
+                    folders = RcloneOps.list_remote_folders(f"{remote}:{folder}")
+                except subprocess.TimeoutExpired:
+                    GLib.idle_add(self.show_folders, [], "Google Drive took too long to respond.")
+                except (OSError, ValueError, RuntimeError) as error:
+                    GLib.idle_add(self.show_folders, [], str(error))
+                else:
+                    GLib.idle_add(self.show_folders, folders)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def show_folders(self, folders, error=None):
+            if self.closed:
+                return
+            self.ready = error is None
+            for folder in folders:
+                self.folders.append([folder])
+            self.up_button.set_sensitive(bool(self.folder))
+            self.retry_button.set_visible(error is not None)
+            self.status.set_text(f"Could not load folders. {error}" if error
+                                 else "" if folders else "No subfolders.")
+            self.update_buttons()
+
     class AddFolderDialog(Gtk.Dialog):
         def __init__(self, parent, prefilled_path: str = None):
             super().__init__(
@@ -752,7 +867,14 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
             grid.attach(Gtk.Label(label="Google Drive Target:", xalign=0), 0, 1, 1, 1)
             self.remote_entry = Gtk.Entry()
             self.remote_entry.set_placeholder_text(f"{remote}:FolderName")
-            grid.attach(self.remote_entry, 1, 1, 1, 1)
+            self.remote_entry.set_hexpand(True)
+            self.picked_target = None
+            target_box = Gtk.Box(spacing=6)
+            target_box.pack_start(self.remote_entry, True, True, 0)
+            browse_button = Gtk.Button(label="Browse…")
+            browse_button.connect("clicked", self.browse_drive)
+            target_box.pack_start(browse_button, False, False, 0)
+            grid.attach(target_box, 1, 1, 1, 1)
 
             # Sync Mode
             grid.attach(Gtk.Label(label="Sync Mode:", xalign=0), 0, 2, 1, 1)
@@ -775,9 +897,18 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
 
             self.show_all()
 
+        def browse_drive(self, _button):
+            dialog = DriveFolderDialog(self)
+            if dialog.run() == Gtk.ResponseType.OK:
+                self.picked_target = f"{remote}:{dialog.target_folder()}"
+                self.remote_entry.set_text(self.picked_target)
+            dialog.destroy()
+
         def get_details(self):
             local_path = self.file_chooser.get_filename()
-            remote_path = self.remote_entry.get_text().strip()
+            remote_path = self.remote_entry.get_text()
+            if remote_path != self.picked_target:
+                remote_path = remote_path.strip()
             if not remote_path and local_path:
                 remote_path = f"{remote}:{Path(local_path).name}"
             elif ":" not in remote_path:
