@@ -65,10 +65,33 @@ let
     from logitech_receiver import exceptions
     from logitech_receiver import hidpp20_constants
     from logitech_receiver import settings_templates
+    from logitech_receiver.hidpp20_constants import SupportedFeature
     from solaar.cli import _find_device, _receivers_and_devices
 
 
     PALETTE = ${builtins.toJSON sioyekHighlightColors}
+    _RETRY_DELAYS = (0.05, 0.1, 0.25, 0.5, 1.0)
+
+
+    def send_with_retry(keyboard, feature, function, data=b""):
+        for attempt in range(len(_RETRY_DELAYS) + 1):
+            try:
+                reply = keyboard.feature_request(feature, function, data)
+            except exceptions.FeatureCallError as error:
+                if (
+                    error.error == hidpp20_constants.ErrorCode.BUSY
+                    and attempt < len(_RETRY_DELAYS)
+                ):
+                    time.sleep(_RETRY_DELAYS[attempt])
+                    continue
+                raise
+            if reply is not None:
+                return reply
+            if attempt < len(_RETRY_DELAYS):
+                time.sleep(_RETRY_DELAYS[attempt])
+        raise RuntimeError(
+            f"HID++ request 0x{int(feature):04x} fn 0x{function:02x} timed out"
+        )
 
 
     def main():
@@ -84,59 +107,81 @@ let
         lighting = settings_templates.check_feature_setting(
             keyboard, "per-key-lighting"
         )
-        led_control = settings_templates.check_feature_setting(keyboard, "rgb_control")
-        if lighting is None or led_control is None:
+        if (
+            lighting is None
+            or not keyboard.features
+            or SupportedFeature.RGB_EFFECTS not in keyboard.features
+            or SupportedFeature.PER_KEY_LIGHTING_V2 not in keyboard.features
+        ):
             print("PRO X TKL lighting features are unavailable", file=sys.stderr)
             return 1
 
-        solaar_control = next(
-            choice for choice in led_control.choices if str(choice) == "Solaar"
-        )
-        device_control = next(
-            choice for choice in led_control.choices if str(choice) == "Device"
-        )
-        current_control = led_control.read(cached=False)
-        if current_control is None:
+        # Talk directly via feature_request() rather than RGBControl/PerKeyLighting:
+        # Solaar 1.1.20 attaches rgb_power.cleanup to keyboard.cleanups on
+        # RGBControl.write(True), which releases SW control on process exit and
+        # wipes the per-key colors, and PerKeyLighting.write() skips the wire
+        # whenever rgb_zone_0 is unset.
+        reply = keyboard.feature_request(SupportedFeature.RGB_EFFECTS, 0x50)
+        if reply is None or len(reply) < 2:
             print("Could not read the keyboard LED controller", file=sys.stderr)
             return 1
         # PER_KEY_LIGHTING_V2 leaves its commit engine busy after one complete
         # palette. Cycling control back through the device starts a fresh
         # update session, making repeated Super+F7 presses reliable.
-        if current_control == solaar_control:
-            if led_control.write(device_control, save=False) is None:
-                print("Could not reset the keyboard LED controller", file=sys.stderr)
-                return 1
+        if reply[1] != 0:
+            send_with_retry(
+                keyboard, SupportedFeature.RGB_EFFECTS, 0x50, b"\x01\x00"
+            )
             time.sleep(0.05)
-        if led_control.write(solaar_control, save=False) is None:
-            print("Could not give Solaar control of the keyboard LEDs", file=sys.stderr)
-            return 1
+        send_with_retry(
+            keyboard, SupportedFeature.RGB_EFFECTS, 0x50, b"\x01\x03"
+        )
 
         keys_by_name = {str(key).lower(): int(key) for key in lighting.choices}
         colors = {int(key): 0xFFFFFF for key in lighting.choices}
         for key, color in PALETTE.items():
             colors[keys_by_name[key]] = int(color, 16)
 
-        try:
-            lighting.write(colors, save=False)
-        except exceptions.FeatureCallError as error:
-            # The wireless keyboard can briefly report BUSY when committing a
-            # second palette. Its update buffer is already populated, so retry
-            # just the commit instead of sending every key again.
-            if (
-                error.error != hidpp20_constants.ErrorCode.BUSY
-                or error.request & 0xF0 != 0x70
-            ):
-                raise
-            for delay in (0.05, 0.1, 0.25, 0.5, 1.0):
-                time.sleep(delay)
-                try:
-                    keyboard.feature_request(lighting.feature, 0x70, 0x00)
-                    break
-                except exceptions.FeatureCallError as retry_error:
-                    if retry_error.error != hidpp20_constants.ErrorCode.BUSY:
-                        raise
-            else:
-                raise
+        buckets = {}
+        for key_id, color in colors.items():
+            buckets.setdefault(color, []).append(key_id)
+
+        single_buf = bytearray()
+        for color, keys in buckets.items():
+            color_bytes = color.to_bytes(3, "big")
+            idx = 0
+            while len(keys) - idx > 3:
+                batch = keys[idx : idx + 13]
+                idx += 13
+                send_with_retry(
+                    keyboard,
+                    SupportedFeature.PER_KEY_LIGHTING_V2,
+                    0x60,
+                    color_bytes + bytes(batch),
+                )
+            for key_id in keys[idx:]:
+                single_buf.append(key_id)
+                single_buf.extend(color_bytes)
+                if len(single_buf) >= 16:
+                    send_with_retry(
+                        keyboard,
+                        SupportedFeature.PER_KEY_LIGHTING_V2,
+                        0x10,
+                        bytes(single_buf),
+                    )
+                    single_buf.clear()
+
+        if single_buf:
+            send_with_retry(
+                keyboard,
+                SupportedFeature.PER_KEY_LIGHTING_V2,
+                0x10,
+                bytes(single_buf),
+            )
+
+        send_with_retry(
+            keyboard, SupportedFeature.PER_KEY_LIGHTING_V2, 0x70, b"\x00"
+        )
         print("Applied Sioyek palette to PRO X TKL")
         return 0
 
