@@ -23,6 +23,7 @@ let
       ./keyboard-only-wake.patch
       ./rotate-relative-pointer.patch
       ./protect-typing-focus.patch
+      ./winapps-output-effects.patch
       # Backport the config validator used by Umbriel Shaders (upstream 9180a95).
       ./umbriel-validate-json.patch
     ];

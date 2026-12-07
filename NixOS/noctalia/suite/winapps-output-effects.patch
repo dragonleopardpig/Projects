@@ -1,0 +1,161 @@
+diff --git a/src/config/config.h b/src/config/config.h
+--- a/src/config/config.h
++++ b/src/config/config.h
+@@ -487,6 +487,7 @@
+     // Override [effects] border and window for windows this rule matches; "off" disables the default.
+     std::optional<std::string> borderEffect;
+     std::optional<std::string> windowEffect;
++    std::optional<bool> inhibitOutputEffects;
+ 
+     // See RegexPatterns: the regexes are derived from the patterns, so equality compares the patterns alone.
+     [[nodiscard]] bool operator==(const WindowRule& other) const {
+@@ -546,7 +547,8 @@
+           && cornerRadius == other.cornerRadius
+           && shadow == other.shadow
+           && borderEffect == other.borderEffect
+-          && windowEffect == other.windowEffect;
++          && windowEffect == other.windowEffect
++          && inhibitOutputEffects == other.inhibitOutputEffects;
+     }
+   };
+ 
+@@ -595,6 +597,7 @@
+     std::optional<bool> shadow;
+     std::optional<std::string> borderEffect;
+     std::optional<std::string> windowEffect;
++    std::optional<bool> inhibitOutputEffects;
+     bool operator==(const ResolvedWindowRule&) const = default;
+   };
+ 
+diff --git a/src/config/fields_rules.cpp b/src/config/fields_rules.cpp
+--- a/src/config/fields_rules.cpp
++++ b/src/config/fields_rules.cpp
+@@ -232,6 +232,7 @@
+           boolean("shadow", &W::shadow),
+           optionalEffectField("border_effect", &W::borderEffect),
+           optionalEffectField("window_effect", &W::windowEffect),
++          boolean("inhibit_output_effects", &W::inhibitOutputEffects),
+           registry::table<W>("default_floating_size", self, floatingSize),
+           registry::table<W>("default_floating_size_px", self, floatingSizePx),
+           registry::choice("vrr", &W::vrr, vrrModes()),
+diff --git a/src/config/resolve.cpp b/src/config/resolve.cpp
+--- a/src/config/resolve.cpp
++++ b/src/config/resolve.cpp
+@@ -411,6 +411,9 @@
+       }
+       if (rule.windowEffect) {
+         resolved.windowEffect = rule.windowEffect;
++      }
++      if (rule.inhibitOutputEffects) {
++        resolved.inhibitOutputEffects = rule.inhibitOutputEffects;
+       }
+     }
+     return resolved;
+diff --git a/src/view/view.h b/src/view/view.h
+--- a/src/view/view.h
++++ b/src/view/view.h
+@@ -149,6 +149,7 @@
+     [[nodiscard]] std::optional<bool> tearingRuleOverride();
+     [[nodiscard]] bool confinePointer();
+     [[nodiscard]] bool allowsShortcutsInhibit();
++    [[nodiscard]] bool inhibitsOutputEffects();
+     // A `background_render` rule applies: while hidden, the window stays unsuspended and gets frame callbacks at its
+     // output's refresh rate.
+     [[nodiscard]] bool backgroundRender() const { return m_backgroundRender; }
+diff --git a/src/view/view_rules.cpp b/src/view/view_rules.cpp
+--- a/src/view/view_rules.cpp
++++ b/src/view/view_rules.cpp
+@@ -268,6 +268,8 @@
+ 
+   bool View::allowsShortcutsInhibit() { return resolvedRules().allowShortcutsInhibit.value_or(true); }
+ 
++  bool View::inhibitsOutputEffects() { return resolvedRules().inhibitOutputEffects.value_or(false); }
++
+   std::optional<bool> View::tearingRuleOverride() { return resolvedRules().allowTearing; }
+ 
+   void View::applyWindowRules() {
+diff --git a/src/output/output.h b/src/output/output.h
+--- a/src/output/output.h
++++ b/src/output/output.h
+@@ -86,6 +86,7 @@
+     // Pushes the effect capture policy and the screen and cursor presets to this output's scene. Detached while
+     // effects are suspended; the instances are visible only while the output is enabled.
+     void applyOutputEffects();
++    void refreshOutputEffectInhibition();
+     [[nodiscard]] EffectSlot& screenEffectSlot() { return m_screenEffectSlot; }
+     [[nodiscard]] const EffectSlot& screenEffectSlot() const { return m_screenEffectSlot; }
+     // Captures are released only by a built frame: asks for one when the last frame kept effects out of a capture.
+@@ -292,6 +293,8 @@
+     EffectAudio m_effectAudio{}; // bands and availability latched at the last effect frame
+     uint64_t m_effectFrames = 0;
+     float m_effectSeconds = 0.0F;
++    [[nodiscard]] bool outputEffectsInhibited() const;
++    bool m_outputEffectsInhibited = false;
+     bool m_outputEffectsTimed = false; // a visible screen or cursor instance here reads umbriel_time
+     char m_cursorEffectOwner{};        // ledger identity of the cursor slot; the screen slot uses `this`
+     bool m_effectCaptureBuilt = false; // the last built frame had an effect capture pending
+diff --git a/src/output/output.cpp b/src/output/output.cpp
+--- a/src/output/output.cpp
++++ b/src/output/output.cpp
+@@ -24,6 +24,7 @@
+ #include "scene/node.h"
+ #include "scene/quit_confirm.h"
+ #include "server/color_manager.h"
++#include "server/focus.h"
+ #include "server/ipc.h"
+ #include "server/server.h"
+ #include "view/view.h"
+@@ -254,7 +255,20 @@
+     return m_effectAudio != m_server->effects().audio() && wlr_scene_output_audio_active(m_sceneOutput);
+   }
+ 
++  bool Output::outputEffectsInhibited() const {
++    View* focused = seatFocusedWindow(*m_server);
++    return focused != nullptr && focused->currentOutput() == this && focused->inhibitsOutputEffects();
++  }
++
++  void Output::refreshOutputEffectInhibition() {
++    if (m_outputEffectsInhibited != outputEffectsInhibited()) {
++      applyOutputEffects();
++      wlr_output_schedule_frame(m_output);
++    }
++  }
++
+   void Output::applyOutputEffects() {
++    m_outputEffectsInhibited = outputEffectsInhibited();
+     EffectRegistry& registry = m_server->effects();
+     const Effects& settings = config().effects;
+     // Nothing configured: touch nothing (no addon, no scene calls). The registry's counts are zero too; a bound
+@@ -265,7 +279,7 @@
+     wlr_scene_output_set_effect_capture_policy(m_sceneOutput, settings.inCapture);
+     const std::string_view screenName = m_screenEffectSlot.effectiveName();
+     const std::string_view cursorName = m_server->cursorEffectSlot().effectiveName();
+-    const bool suspended = registry.ledger().suspended();
++    const bool suspended = registry.ledger().suspended() || m_outputEffectsInhibited;
+     fx_effect_shader* screen = suspended ? nullptr : registry.preset(screenName, EffectKind::Screen);
+     const EffectPreset* screenPreset = screen != nullptr ? registry.presetConfig(screenName) : nullptr;
+     fx_effect_shader* cursor = suspended ? nullptr : registry.preset(cursorName, EffectKind::Cursor);
+@@ -1859,7 +1873,7 @@
+     const uint64_t vblankNs = latestVblankNs(nowNs, m_lastPresentNs, m_refreshNs);
+     const uint64_t sampleNs = vblankNs != 0 ? vblankNs : nowNs;
+     m_server->tickAnimations(m_server->animationFrameClockMsec(static_cast<double>(sampleNs) / 1e6));
+-    if (stampEffectTime && m_outputEffectsTimed) {
++    if ((stampEffectTime && m_outputEffectsTimed) || m_outputEffectsInhibited != outputEffectsInhibited()) {
+       applyOutputEffects();
+     }
+ 
+diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -2299,6 +2299,11 @@
+     Server* self;
+     self = wl_container_of(listener, self, m_layerKeyboardFocusChange);
+     self->scheduleIpcLayersEvent();
++    if (!self->m_stopping) {
++      for (const auto& output : self->m_outputs) {
++        output->refreshOutputEffectInhibition();
++      }
++    }
+   }
+ 
+   void Server::addPointer(wlr_input_device* device) {
