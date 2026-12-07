@@ -27,9 +27,8 @@ diff --git a/src/view/effects.cpp b/src/view/effects.cpp
    }
  
    void ViewEffects::syncNames(const Effects& effects) {
--    m_border = m_borderSlot.effectiveName();
+     m_border = m_borderSlot.effectiveName();
 -    m_window = m_windowSlot.effectiveName();
-+    m_border = effects.backgroundOnly ? std::string_view{} : m_borderSlot.effectiveName();
 +    m_window = effects.backgroundOnly ? std::string_view{} : m_windowSlot.effectiveName();
      const EffectPreset* border = m_border.empty() ? nullptr : findEffectPreset(effects, m_border);
      m_overlay = border != nullptr && !border->overlay.empty();
