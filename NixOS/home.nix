@@ -4425,7 +4425,8 @@ Please diagnose what caused them and explain how to resolve them."
     enable = true;
     package = pkgs.btop-cuda;
     settings = {
-      theme_background = false;
+      color_theme = "noctalia";
+      theme_background = true;
       shown_boxes = "cpu gpu0 mem net proc";
       shown_gpus = "nvidia intel";
       show_gpu_info = "On";

@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, kittyTemplate, kittyReloadCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -95,6 +95,11 @@ in
         input_path = kittyTemplate;
         output_path = "$XDG_CONFIG_HOME/kitty/themes/noctalia-desktop.conf";
         post_hook = kittyReloadCommand;
+      };
+      user.btop = {
+        input_path = btopTemplate;
+        output_path = "$XDG_CONFIG_HOME/btop/themes/noctalia.theme";
+        post_hook = btopReloadCommand;
       };
     };
   };

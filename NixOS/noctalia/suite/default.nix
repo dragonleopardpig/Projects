@@ -390,11 +390,30 @@ local state = "idle"'
     name = "noctalia-suite-tools";
     paths = [ shell umbriel greeter pkgs.foot pkgs.wl-clipboard pkgs.libnotify displayCycle killWindow sgHolidaysUpdate gpuStatus rsyncStatus rcloneStatus ];
   };
+  btopTemplate = pkgs.runCommand "noctalia-btop.theme" { } ''
+    cat ${shell.src}/assets/templates/btop/btop.theme > "$out"
+    cat >> "$out" <<'THEME'
+
+    theme[graph_text]="{{colors.on_surface_variant.default.hex}}"
+    theme[meter_bg]="{{colors.outline_variant.default.hex}}"
+    theme[process_start]="{{colors.secondary.default.hex}}"
+    theme[process_mid]="{{colors.tertiary.default.hex}}"
+    theme[process_end]="{{colors.error.default.hex}}"
+    theme[proc_pause_bg]="{{colors.error.default.hex}}"
+    theme[proc_follow_bg]="{{colors.primary.default.hex}}"
+    theme[proc_banner_bg]="{{colors.primary.default.hex}}"
+    theme[proc_banner_fg]="{{colors.on_primary.default.hex}}"
+    theme[followed_bg]="{{colors.secondary.default.hex}}"
+    theme[followed_fg]="{{colors.on_secondary.default.hex}}"
+    THEME
+  '';
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
     kittyTemplate = "${shell.src}/assets/templates/kitty/kitty.conf";
     kittyReloadCommand = "${pkgs.procps}/bin/pkill -USR1 -x kitty || true; ${pkgs.procps}/bin/pkill -USR1 -x '[.]kitty-wrapped' || true";
+    btopTemplate = toString btopTemplate;
+    btopReloadCommand = "${pkgs.procps}/bin/pkill -USR2 -x btop || true";
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
