@@ -58,6 +58,7 @@ in {
     extent_presets = [ 0.333 0.5 0.667 ];
     scrolling.default_extent_fraction = 0.5;
   };
+  effects.background_only = true;
   animation = {
     windows_in = { effect = "random_window"; duration_ms = 320; curve = "easeout"; };
     windows_out = { effect = "random_window"; duration_ms = 240; curve = "easeinoutcubic"; };

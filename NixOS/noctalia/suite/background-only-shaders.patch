@@ -1,0 +1,224 @@
+diff --git a/src/config/effects.h b/src/config/effects.h
+--- a/src/config/effects.h
++++ b/src/config/effects.h
+@@ -106,6 +106,7 @@
+     std::string cursor;
+     int maxFps = 0; // 0-240, 0 follows the refresh rate
+     bool inCapture = false;
++    bool backgroundOnly = false;
+     bool operator==(const Effects&) const = default;
+   };
+ 
+diff --git a/src/config/fields_effects.cpp b/src/config/fields_effects.cpp
+--- a/src/config/fields_effects.cpp
++++ b/src/config/fields_effects.cpp
+@@ -221,6 +221,7 @@
+       static const registry::Fields<Effects> fields{
+           registry::integer("max_fps", 0, 240, &Effects::maxFps),
+           registry::boolean("in_capture", &Effects::inCapture),
++          registry::boolean("background_only", &Effects::backgroundOnly),
+           effectField("border", &Effects::border, EffectKind::Border),
+           effectField("window", &Effects::window, EffectKind::Window),
+           effectField("screen", &Effects::screen, EffectKind::Screen),
+diff --git a/src/view/effects.cpp b/src/view/effects.cpp
+--- a/src/view/effects.cpp
++++ b/src/view/effects.cpp
+@@ -31,8 +31,8 @@
+   }
+ 
+   void ViewEffects::syncNames(const Effects& effects) {
+-    m_border = m_borderSlot.effectiveName();
+-    m_window = m_windowSlot.effectiveName();
++    m_border = effects.backgroundOnly ? std::string_view{} : m_borderSlot.effectiveName();
++    m_window = effects.backgroundOnly ? std::string_view{} : m_windowSlot.effectiveName();
+     const EffectPreset* border = m_border.empty() ? nullptr : findEffectPreset(effects, m_border);
+     m_overlay = border != nullptr && !border->overlay.empty();
+   }
+diff --git a/src/output/output.cpp b/src/output/output.cpp
+--- a/src/output/output.cpp
++++ b/src/output/output.cpp
+@@ -312,6 +312,9 @@
+       wlr_scene_output_set_cursor_effect(m_sceneOutput, nullptr, nullptr, 0);
+       registry.removeInstance(&m_cursorEffectOwner);
+     }
++    wlr_scene_output_set_effect_background_layer(
++        m_sceneOutput, settings.backgroundOnly ? m_server->shellLayerTree(ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) : nullptr
++    );
+   }
+ 
+   void Output::scheduleEffectCaptureRelease() {
+diff --git a/umbrielfx/include/umbrielfx/render/effect.h b/umbrielfx/include/umbrielfx/render/effect.h
+--- a/umbrielfx/include/umbrielfx/render/effect.h
++++ b/umbrielfx/include/umbrielfx/render/effect.h
+@@ -208,6 +208,10 @@
+ // a capture pending read a composition without the output's in-place effects.
+ void wlr_scene_output_set_effect_capture_policy(struct wlr_scene_output* output, bool in_capture);
+ 
++// Restrict the output shaders to exposed background at or below this root layer.
++// The layer must outlive the scene output. NULL restores the whole-output pass.
++void wlr_scene_output_set_effect_background_layer(struct wlr_scene_output* output, struct wlr_scene_tree* layer);
++
+ // Output effects shade the output in place after the scene, the screen slot
+ // over the whole output, then the cursor slot over the square `radius` logical
+ // px around the pointer (0: the whole output). Motion-history programs extend
+diff --git a/umbrielfx/types/scene/wlr_scene.c b/umbrielfx/types/scene/wlr_scene.c
+--- a/umbrielfx/types/scene/wlr_scene.c
++++ b/umbrielfx/types/scene/wlr_scene.c
+@@ -4470,6 +4470,7 @@
+   struct wl_listener destroy;
+   bool in_capture;
+   bool capture_was_pending;
++  struct wlr_scene_tree* background_layer;
+   float audio[FX_AUDIO_VALUES];
+   struct fx_effect_shader* screen;
+   struct fx_animation_parameters screen_parameters;
+@@ -4618,6 +4619,18 @@
+   effects->in_capture = in_capture;
+   scene_reset_capture_histories(output->scene, output->output);
+   output_effects_release_capture(output);
++  scene_output_damage_whole(output);
++}
++
++void wlr_scene_output_set_effect_background_layer(struct wlr_scene_output* output, struct wlr_scene_tree* layer) {
++  struct scene_output_effects* effects = scene_output_effects_get(output, false);
++  if (effects == NULL || effects->background_layer == layer) {
++    return;
++  }
++  assert(layer == NULL || layer->node.parent == &output->scene->tree);
++  effects->background_layer = layer;
++  fx_animation_history_reset(&effects->screen_history);
++  fx_animation_history_reset(&effects->cursor_history);
+   scene_output_damage_whole(output);
+ }
+ 
+@@ -4870,6 +4883,54 @@
+   render_output_effect(effects->cursor, &parameters, &effects->cursor_history, &box, pointer, &path, data);
+ }
+ 
++static void render_display_scene(
++    const struct wlr_scene_output_state_options* options, struct scene_output_effects* effects,
++    const struct render_data* data
++) {
++  if (!output_effects_active(effects)) {
++    render_workspace_scene(options, data);
++    return;
++  }
++  if (effects->background_layer == NULL) {
++    render_workspace_scene(options, data);
++    render_output_effects(effects, data);
++    return;
++  }
++  // A reveal shader transforms both workspace images as a whole. Resume the wallpaper pass when a
++  // normal scene can once again be divided into background and foreground.
++  if (options->workspace_from != NULL) {
++    render_workspace_scene(options, data);
++    return;
++  }
++
++  const int bottom = data->entry_count - 1;
++  int foreground = bottom;
++  while (foreground >= 0 && !node_above_layer(data->entries[foreground].node, effects->background_layer)) {
++    --foreground;
++  }
++  render_animated_range(data->entries, bottom, foreground + 1, NULL, data);
++
++  // Exclude the surface footprint even when its buffer is translucent. The
++  // shader samples the lower scene, so it cannot pull window pixels into the wallpaper.
++  struct render_data exposed = *data;
++  pixman_region32_t covered;
++  pixman_region32_init(&covered);
++  for (int i = foreground; i >= 0; --i) {
++    const struct wlr_scene_node* node = data->entries[i].node;
++    if (node->type != WLR_SCENE_NODE_SHADOW && node->type != WLR_SCENE_NODE_OPTIMIZED_BLUR) {
++      pixman_region32_union(&covered, &covered, &node->visible);
++    }
++  }
++  pixman_region32_translate(&covered, -data->logical.x, -data->logical.y);
++  logical_to_buffer_coords(&covered, data, true);
++  pixman_region32_init(&exposed.damage);
++  pixman_region32_subtract(&exposed.damage, &data->damage, &covered);
++  render_output_effects(effects, &exposed);
++  pixman_region32_fini(&exposed.damage);
++  pixman_region32_fini(&covered);
++  render_animated_range(data->entries, foreground, 0, NULL, data);
++}
++
+ void wlr_scene_output_damage_whole_for_test(struct wlr_scene_output* scene_output) {
+   scene_output_damage_whole(scene_output);
+ }
+@@ -6027,6 +6088,15 @@
+   render_data.logical.width = render_data.trans_width / render_data.scale;
+   render_data.logical.height = render_data.trans_height / render_data.scale;
+ 
++  // Looked up only with scene effects, output slots, or a pending capture; otherwise
++  // there is nothing to draw, save, or release.
++  const bool capture_pending = options->effect_capture_pending;
++  struct scene_output_effects* output_effects =
++      effects != NULL || capture_pending || scene_output->output_effects_configured
++      ? scene_output_effects_get(scene_output, false)
++      : NULL;
++
++  const bool background_effects = output_effects_active(output_effects) && output_effects->background_layer != NULL;
+   struct render_list_constructor_data list_con = {
+       .box = render_data.logical,
+       .render_list = &scene_output->render_list,
+@@ -6034,6 +6104,7 @@
+       // in the draw list so it covers the blurred backdrop again afterwards.
+       .cull_background = scene_output->scene->calculate_visibility
+           && !transient_effects
++          && !background_effects
+           && !is_scene_blur_enabled(&scene_output->scene->blur_data),
+       .highlight_transparent_region = scene_output->scene->highlight_transparent_region,
+       .fractional_scale = floor(render_data.scale) != render_data.scale,
+@@ -6064,14 +6135,6 @@
+   int list_len = list_con.render_list->size / sizeof(*list_data);
+   render_data.entries = list_data;
+   render_data.entry_count = list_len;
+-
+-  // Looked up only with scene effects, output slots, or a pending capture; otherwise
+-  // there is nothing to draw, save, or release.
+-  const bool capture_pending = options->effect_capture_pending;
+-  struct scene_output_effects* output_effects =
+-      effects != NULL || capture_pending || scene_output->output_effects_configured
+-      ? scene_output_effects_get(scene_output, false)
+-      : NULL;
+ 
+   if (output_effects != NULL) {
+     memcpy(render_data.audio, output_effects->audio, sizeof(render_data.audio));
+@@ -6417,7 +6480,7 @@
+   // Cull areas of the background that are occluded by opaque regions of
+   // scene nodes above. Those scene nodes will just render atop having us
+   // never see the background.
+-  if (scene_output->scene->calculate_visibility) {
++  if (scene_output->scene->calculate_visibility && !background_effects) {
+     for (int i = list_len - 1; i >= 0; i--) {
+       struct render_list_entry* entry = &list_data[i];
+ 
+@@ -6463,13 +6526,13 @@
+       // Start the display composition from the background again.
+       render_background(render_pass, scene_output->scene, buffer, &render_data.damage, WLR_RENDER_BLEND_MODE_NONE);
+       render_data.sampled_earlier = true;
+-      render_workspace_scene(options, &render_data);
++      render_display_scene(options, output_effects, &render_data);
+     } else {
+       // Without its capture the frame is shown unfiltered.
+       cursors_drawn = true;
+     }
+   } else {
+-    render_workspace_scene(options, &render_data);
++    render_display_scene(options, output_effects, &render_data);
+   }
+   for (int i = list_len - 1; i >= 0; i--) {
+     struct render_list_entry* entry = &list_data[i];
+@@ -6490,11 +6553,6 @@
+         scene_buffer_send_dmabuf_feedback(scene_output->scene, buffer, &options);
+       }
+     }
+-  }
+-
+-  // A frame left unfiltered for a failed capture save shows no output effects either.
+-  if (!cursors_drawn) {
+-    render_output_effects(output_effects, &render_data);
+   }
+ 
+   if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
