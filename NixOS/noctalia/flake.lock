@@ -8,16 +8,15 @@
         ]
       },
       "locked": {
-        "lastModified": 1796336507,
-        "narHash": "sha256-RG+wFLJzWI58MYYsb4v0D716NYIXMO8vHc/CYX0OqV0=",
-        "owner": "noctalia-dev",
+        "lastModified": 1796692454,
+        "narHash": "sha256-XmuyGl2Z71IzOTf8CxT56j8Pq641PbCh/9ieU9W2Z4c=",
+        "owner": "dragonleopardpig",
         "repo": "luciole",
-        "rev": "785dcadc9e39d3f1b8aaad7866c1285a4be66460",
+        "rev": "45ca6d915c0abae99be7d2b2bf2a70e337d36688",
         "type": "github"
       },
       "original": {
-        "owner": "noctalia-dev",
-        "ref": "v1.0.0",
+        "owner": "dragonleopardpig",
         "repo": "luciole",
         "type": "github"
       }

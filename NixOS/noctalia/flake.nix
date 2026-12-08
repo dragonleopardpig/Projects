@@ -9,7 +9,7 @@
   inputs = {
     noctalia.url = "github:noctalia-dev/noctalia/cachix";
     luciole = {
-      url = "github:noctalia-dev/luciole/v1.0.0";
+      url = "github:dragonleopardpig/luciole";
       inputs.nixpkgs.follows = "noctalia/nixpkgs";
     };
     noctalia-agent-status = { url = "github:dragonleopardpig/noctalia-agent-status"; inputs.nixpkgs.follows = "noctalia/nixpkgs"; };
