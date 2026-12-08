@@ -87,6 +87,7 @@
         barIcons = suite.barIconsCheck;
         pluginLint = suite.pluginLintCheck;
         alwaysOnPlugin = suite.alwaysOnPluginCheck;
+        btopTheme = suite.btopThemeCheck;
       };
       nixosModules.suite = import ./suite/nixos-module.nix {
         inherit suite pkgs;
