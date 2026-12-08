@@ -83,6 +83,20 @@ in {
     systemd.tmpfiles.rules = [
       "d /var/lib/noctalia-greeter 0750 greeter greeter -"
       "L+ /var/lib/noctalia-greeter/greeter.toml - - - - ${suite.greeterSettings}"
+      "C /var/lib/noctalia-greeter/wallpaper.png 0640 greeter greeter - ${suite.theme.wallpaper}"
     ];
+    systemd.services.noctalia-greeter-wallpaper-cycle = {
+      description = "Cycle Noctalia Greeter wallpaper for this boot";
+      wantedBy = [ "greetd.service" ];
+      before = [ "greetd.service" ];
+      after = [ "local-fs.target" "systemd-tmpfiles-setup.service" ];
+      restartIfChanged = false;
+      stopIfChanged = false;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${lib.getExe suite.greeterWallpaper} next";
+      };
+    };
   }) ]);
 }

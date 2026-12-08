@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e0b14"/>
+      <stop offset="0.55" stop-color="#1f1829"/>
+      <stop offset="1" stop-color="#3a2b4a"/>
+    </linearGradient>
+    <radialGradient id="moonGlow" cx="1380" cy="300" r="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c7a1d8" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#a984c4" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#a984c4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hill1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b2d4d"/>
+      <stop offset="1" stop-color="#2a2236"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+  <rect width="1920" height="1080" fill="url(#moonGlow)"/>
+
+  <!-- Stars -->
+  <g fill="#e9e4f0">
+    <circle cx="140" cy="120" r="1.6" opacity="0.8"/>
+    <circle cx="320" cy="260" r="1.2" opacity="0.5"/>
+    <circle cx="460" cy="90"  r="2"   opacity="0.9"/>
+    <circle cx="610" cy="210" r="1.1" opacity="0.4"/>
+    <circle cx="780" cy="140" r="1.5" opacity="0.7"/>
+    <circle cx="920" cy="60"  r="1.2" opacity="0.5"/>
+    <circle cx="1060" cy="230" r="1.8" opacity="0.8"/>
+    <circle cx="1180" cy="110" r="1.1" opacity="0.4"/>
+    <circle cx="1600" cy="140" r="1.4" opacity="0.6"/>
+    <circle cx="1720" cy="420" r="1.2" opacity="0.5"/>
+    <circle cx="1830" cy="90"  r="2"   opacity="0.9"/>
+    <circle cx="240" cy="420" r="1.3" opacity="0.5"/>
+    <circle cx="700" cy="380" r="1"   opacity="0.35"/>
+    <circle cx="1540" cy="560" r="1.1" opacity="0.4"/>
+    <circle cx="90"  cy="600" r="1.2" opacity="0.4"/>
+    <circle cx="1880" cy="620" r="1"   opacity="0.35"/>
+  </g>
+  <g fill="#e0b7c9">
+    <circle cx="540" cy="330" r="2.2" opacity="0.7"/>
+    <circle cx="1270" cy="450" r="1.8" opacity="0.6"/>
+    <circle cx="1760" cy="260" r="1.6" opacity="0.6"/>
+  </g>
+
+  <!-- Crescent moon -->
+  <path d="M1380 210 A90 90 0 1 0 1380 390 A60 90 0 0 1 1380 210 Z"
+        fill="#e9e4f0" transform="rotate(-25 1380 300)"/>
+
+  <!-- Hills -->
+  <path d="M0 820 C300 740 520 790 760 760 S1250 690 1500 740 S1800 790 1920 760 V1080 H0 Z"
+        fill="url(#hill1)"/>
+  <path d="M0 900 C260 860 480 885 720 850 S1200 815 1440 870 S1780 905 1920 880 V1080 H0 Z"
+        fill="#1f1829"/>
+  <path d="M0 985 C400 940 700 975 1000 950 S1600 925 1920 965 V1080 H0 Z"
+        fill="#141019"/>
+</svg>

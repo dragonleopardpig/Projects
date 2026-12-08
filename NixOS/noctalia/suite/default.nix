@@ -386,9 +386,425 @@ local state = "idle"'
     python3 ${./test-sync-settings.py} ${./sync-settings.py}
     touch $out
   '';
+  greeterWallpapers = pkgs.runCommand "noctalia-greeter-wallpapers" {
+    nativeBuildInputs = [ pkgs.librsvg ];
+  } ''
+    mkdir -p "$out/rendered" "$out/sources"
+    cp --no-preserve=mode,ownership ${theme.wallpaper} "$out/rendered/00-olo-neon.png"
+    ${lib.concatImapStringsSep "\n" (i: name:
+      let
+        pad2 = n: if n < 10 then "0${toString n}" else toString n;
+        svg = ./greeter-wallpapers/${name}.svg;
+      in ''
+        cp --no-preserve=mode,ownership ${svg} "$out/sources/${name}.svg"
+        rsvg-convert --width 3840 --height 2160 ${svg} --output "$out/rendered/${pad2 i}-${name}.png"
+      ''
+    ) [ "noctalia-aurora" "noctalia-moonrise" "noctalia-orbit" "noctalia-tides" ]}
+  '';
+  greeterWallpaper = pkgs.writeShellApplication {
+    name = "noctalia-greeter-wallpaper";
+    runtimeInputs = [ pkgs.coreutils pkgs.findutils pkgs.diffutils pkgs.librsvg pkgs.imagemagick ];
+    text = ''
+      usage() {
+        cat <<'EOF'
+      Usage: noctalia-greeter-wallpaper [COMMAND] [--state-dir DIR] [--extra-dir DIR] [--bundled-dir DIR]
+
+      Manage and cycle the active Noctalia Greeter wallpaper.
+
+      Commands:
+        status              Show the active wallpaper and list available options (default)
+        next                Advance to the next wallpaper and stage wallpaper.png
+        sync                Re-stage the currently indexed wallpaper without advancing
+        set <name|index>    Select a wallpaper by short name, filename, or index
+      EOF
+      }
+
+      state_dir="/var/lib/noctalia-greeter"
+      extra_dir="/home/thinky/Pictures/Greeter"
+      bundled_dir="${greeterWallpapers}"
+      pos=()
+
+      while [ "$#" -gt 0 ]; do
+        case "$1" in
+          --state-dir)
+            if [ "$#" -lt 2 ]; then
+              echo "noctalia-greeter-wallpaper: --state-dir requires an argument" >&2
+              exit 2
+            fi
+            state_dir="$2"
+            shift 2
+            ;;
+          --state-dir=*)
+            state_dir="''${1#--state-dir=}"
+            shift
+            ;;
+          --extra-dir)
+            if [ "$#" -lt 2 ]; then
+              echo "noctalia-greeter-wallpaper: --extra-dir requires an argument" >&2
+              exit 2
+            fi
+            extra_dir="$2"
+            shift 2
+            ;;
+          --extra-dir=*)
+            extra_dir="''${1#--extra-dir=}"
+            shift
+            ;;
+          --bundled-dir)
+            if [ "$#" -lt 2 ]; then
+              echo "noctalia-greeter-wallpaper: --bundled-dir requires an argument" >&2
+              exit 2
+            fi
+            bundled_dir="$2"
+            shift 2
+            ;;
+          --bundled-dir=*)
+            bundled_dir="''${1#--bundled-dir=}"
+            shift
+            ;;
+          -h|--help)
+            usage
+            exit 0
+            ;;
+          -*)
+            echo "noctalia-greeter-wallpaper: unknown option '$1'" >&2
+            usage >&2
+            exit 2
+            ;;
+          *)
+            pos+=("$1")
+            shift
+            ;;
+        esac
+      done
+
+      cmd="''${pos[0]:-status}"
+
+      short_name() {
+        local f="$1"
+        local base="''${f%.*}"
+        if [[ "$base" =~ ^[0-9]+-(.+)$ ]]; then
+          printf '%s\n' "''${BASH_REMATCH[1]}"
+        else
+          printf '%s\n' "$base"
+        fi
+      }
+
+      if [ ! -d "$bundled_dir/rendered" ]; then
+        echo "noctalia-greeter-wallpaper: missing bundled wallpapers directory: $bundled_dir/rendered" >&2
+        exit 1
+      fi
+
+      names=()
+      paths=()
+      origins=()
+      exts=()
+      filenames=()
+
+      mapfile -d "" -t bundled_files < <(
+        find "$bundled_dir/rendered" -maxdepth 1 -type f -iname '*.png' -print0 | LC_ALL=C sort -z
+      )
+      for f in "''${bundled_files[@]}"; do
+        bn="$(basename "$f")"
+        names+=("$(short_name "$bn")")
+        paths+=("$f")
+        origins+=("bundled")
+        exts+=("png")
+        filenames+=("$bn")
+      done
+
+      if [ -d "$extra_dir" ]; then
+        mapfile -d "" -t extra_files < <(
+          find "$extra_dir" -maxdepth 1 -type f \
+            \( -iname '*.svg' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) \
+            -print0 | LC_ALL=C sort -z
+        )
+        for f in "''${extra_files[@]}"; do
+          bn="$(basename "$f")"
+          sname="$(short_name "$bn")"
+          ext="''${bn##*.}"
+          ext="''${ext,,}"
+          found_idx=""
+          for i in "''${!names[@]}"; do
+            if [ "''${names[i]}" = "$sname" ]; then
+              found_idx="$i"
+              break
+            fi
+          done
+          if [ -n "$found_idx" ]; then
+            if [ "$ext" = "svg" ] && [ -f "$bundled_dir/sources/''${sname}.svg" ] \
+               && cmp -s "$f" "$bundled_dir/sources/''${sname}.svg"; then
+              continue
+            fi
+            paths[found_idx]="$f"
+            origins[found_idx]="extra"
+            exts[found_idx]="$ext"
+            filenames[found_idx]="$bn"
+          else
+            names+=("$sname")
+            paths+=("$f")
+            origins+=("extra")
+            exts+=("$ext")
+            filenames+=("$bn")
+          fi
+        done
+      fi
+
+      count="''${#names[@]}"
+      if [ "$count" -eq 0 ]; then
+        echo "noctalia-greeter-wallpaper: no wallpapers found" >&2
+        exit 1
+      fi
+
+      state_index_file="$state_dir/wallpaper-index"
+      state_current_file="$state_dir/wallpaper-current"
+      wallpaper_dst="$state_dir/wallpaper.png"
+
+      read_index() {
+        local raw=""
+        if [ -f "$state_index_file" ]; then
+          IFS= read -r raw < "$state_index_file" || true
+          raw="''${raw//[[:space:]]/}"
+        fi
+        if [[ "$raw" =~ ^[0-9]+$ ]]; then
+          printf '%d\n' "$(( 10#$raw % count ))"
+        else
+          printf '0\n'
+        fi
+      }
+
+      set_owner_and_mode() {
+        local path="$1"
+        chmod 0640 "$path"
+        if [ "$(id -u)" -eq 0 ] && id -u greeter >/dev/null 2>&1; then
+          chown greeter:greeter "$path"
+        fi
+      }
+
+      render_to_tmp() {
+        local src="$1"
+        local ext="$2"
+        local tmp_png="$3"
+        case "$ext" in
+          png)
+            cp --no-preserve=mode,ownership "$src" "$tmp_png"
+            ;;
+          svg)
+            rsvg-convert --width 3840 --height 2160 "$src" --output "$tmp_png"
+            ;;
+          jpg|jpeg|webp)
+            magick "$src" -auto-orient "PNG:$tmp_png"
+            ;;
+          *)
+            return 1
+            ;;
+        esac
+      }
+
+      apply_index() {
+        local target="$1"
+        local src="''${paths[target]}"
+        local origin="''${origins[target]}"
+        local ext="''${exts[target]}"
+        local name="''${names[target]}"
+        local tmp_png="$state_dir/.wallpaper.png.tmp"
+        local idx_tmp="$state_index_file.tmp"
+        local cur_tmp="$state_current_file.tmp"
+
+        mkdir -p "$state_dir"
+        if [ "$(id -u)" -eq 0 ] && id -u greeter >/dev/null 2>&1; then
+          chown greeter:greeter "$state_dir" || true
+          chmod 0750 "$state_dir" || true
+        fi
+
+        if ! render_to_tmp "$src" "$ext" "$tmp_png"; then
+          rm -f "$tmp_png"
+          if [ "$origin" = "extra" ] && [ "''${#bundled_files[@]}" -gt 0 ]; then
+            echo "noctalia-greeter-wallpaper: failed to render '$src'; falling back to bundled default" >&2
+            cp --no-preserve=mode,ownership "''${bundled_files[0]}" "$tmp_png"
+            target=0
+            name="$(short_name "$(basename "''${bundled_files[0]}")")"
+          else
+            echo "noctalia-greeter-wallpaper: failed to render bundled wallpaper '$src'" >&2
+            exit 1
+          fi
+        fi
+
+        set_owner_and_mode "$tmp_png"
+        mv -f "$tmp_png" "$wallpaper_dst"
+
+        printf '%s\n' "$target" > "$idx_tmp"
+        set_owner_and_mode "$idx_tmp"
+        mv -f "$idx_tmp" "$state_index_file"
+
+        printf '%s\n' "$name" > "$cur_tmp"
+        set_owner_and_mode "$cur_tmp"
+        mv -f "$cur_tmp" "$state_current_file"
+      }
+
+      case "$cmd" in
+        status)
+          if [ "''${#pos[@]}" -gt 1 ]; then
+            echo "noctalia-greeter-wallpaper: unexpected arguments for 'status'" >&2
+            exit 2
+          fi
+          idx="$(read_index)"
+          present="no"
+          if [ -f "$wallpaper_dst" ]; then
+            present="yes"
+          fi
+          printf 'Active greeter wallpaper: [%d] %s (%s) [staged: %s]\n' \
+            "$idx" "''${names[idx]}" "''${origins[idx]}" "$present"
+          printf 'Available wallpapers (%d):\n' "$count"
+          for i in "''${!names[@]}"; do
+            marker=" "
+            if [ "$i" -eq "$idx" ]; then
+              marker="*"
+            fi
+            printf '  %s [%d] %s (%s: %s)\n' "$marker" "$i" "''${names[i]}" "''${origins[i]}" "''${filenames[i]}"
+          done
+          ;;
+        sync)
+          if [ "''${#pos[@]}" -gt 1 ]; then
+            echo "noctalia-greeter-wallpaper: unexpected arguments for 'sync'" >&2
+            exit 2
+          fi
+          idx="$(read_index)"
+          apply_index "$idx"
+          echo "noctalia-greeter-wallpaper: synced [$idx] ''${names[idx]} (''${origins[idx]})"
+          ;;
+        next)
+          if [ "''${#pos[@]}" -gt 1 ]; then
+            echo "noctalia-greeter-wallpaper: unexpected arguments for 'next'" >&2
+            exit 2
+          fi
+          idx="$(read_index)"
+          next_idx=$(( (idx + 1) % count ))
+          apply_index "$next_idx"
+          echo "noctalia-greeter-wallpaper: staged next [$next_idx] ''${names[next_idx]} (''${origins[next_idx]})"
+          ;;
+        set)
+          if [ "''${#pos[@]}" -ne 2 ]; then
+            echo "noctalia-greeter-wallpaper: 'set' requires <name|index>" >&2
+            exit 2
+          fi
+          arg="''${pos[1]}"
+          match=""
+          if [[ "$arg" =~ ^[0-9]+$ ]] && [ "$(( 10#$arg ))" -lt "$count" ]; then
+            match="$(( 10#$arg ))"
+          else
+            for i in "''${!names[@]}"; do
+              if [ "$arg" = "''${names[i]}" ] || [ "$arg" = "''${filenames[i]}" ]; then
+                match="$i"
+                break
+              fi
+            done
+          fi
+          if [ -z "$match" ]; then
+            echo "noctalia-greeter-wallpaper: unknown wallpaper '$arg'" >&2
+            echo "Available wallpapers:" >&2
+            for i in "''${!names[@]}"; do
+              printf '  [%d] %s (%s: %s)\n' "$i" "''${names[i]}" "''${origins[i]}" "''${filenames[i]}" >&2
+            done
+            exit 1
+          fi
+          apply_index "$match"
+          echo "noctalia-greeter-wallpaper: staged [$match] ''${names[match]} (''${origins[match]})"
+          ;;
+        *)
+          echo "noctalia-greeter-wallpaper: unknown command '$cmd'" >&2
+          usage >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
+  greeterWallpaperCheck = pkgs.runCommand "noctalia-greeter-wallpaper-checked" {
+    nativeBuildInputs = [ pkgs.file pkgs.gnugrep pkgs.diffutils pkgs.imagemagick ];
+  } ''
+    set -euo pipefail
+    gw="${lib.getExe greeterWallpaper}"
+
+    # 1. Verify all 5 bundled PNGs are 3840x2160 PNGs
+    expected=(
+      00-olo-neon.png
+      01-noctalia-aurora.png
+      02-noctalia-moonrise.png
+      03-noctalia-orbit.png
+      04-noctalia-tides.png
+    )
+    for f in "''${expected[@]}"; do
+      test -f "${greeterWallpapers}/rendered/$f"
+      info=$(file -b "${greeterWallpapers}/rendered/$f")
+      echo "$f: $info"
+      echo "$info" | grep -q "PNG image data, 3840 x 2160"
+    done
+
+    state="$TMPDIR/state"
+    noextra="$TMPDIR/nonexistent-extra"
+
+    # 2. Verify sync and 5-step wraparound cycling with bundled wallpapers only
+    "$gw" sync --state-dir "$state" --extra-dir "$noextra"
+    test "$(cat "$state/wallpaper-index")" = "0"
+    test "$(cat "$state/wallpaper-current")" = "olo-neon"
+    cmp -s "$state/wallpaper.png" "${greeterWallpapers}/rendered/00-olo-neon.png"
+
+    for idx in 1 2 3 4; do
+      "$gw" next --state-dir "$state" --extra-dir "$noextra"
+      test "$(cat "$state/wallpaper-index")" = "$idx"
+      cmp -s "$state/wallpaper.png" "${greeterWallpapers}/rendered/''${expected[$idx]}"
+    done
+
+    "$gw" next --state-dir "$state" --extra-dir "$noextra"
+    test "$(cat "$state/wallpaper-index")" = "0"
+    test "$(cat "$state/wallpaper-current")" = "olo-neon"
+    cmp -s "$state/wallpaper.png" "${greeterWallpapers}/rendered/00-olo-neon.png"
+
+    # 3. Verify deduplication when extra-dir has byte-identical bundled SVGs
+    extra="$TMPDIR/extra"
+    mkdir -p "$extra"
+    cp --no-preserve=mode,ownership "${greeterWallpapers}/sources/"*.svg "$extra/"
+    status_dedup=$("$gw" status --state-dir "$state" --extra-dir "$extra")
+    echo "$status_dedup"
+    echo "$status_dedup" | grep -q "Available wallpapers (5):"
+    echo "$status_dedup" | grep -q "noctalia-aurora (bundled:"
+
+    # 4. Verify edited SVG override + new SVG + new JPEG
+    printf '<!-- edited -->\n' >> "$extra/noctalia-aurora.svg"
+    cat > "$extra/custom-extra.svg" <<'EOF'
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <rect width="1920" height="1080" fill="#123456"/>
+    </svg>
+    EOF
+    magick -size 64x36 xc:#112233 "$extra/custom-jpg.jpg"
+
+    status_extra=$("$gw" status --state-dir "$state" --extra-dir "$extra")
+    echo "$status_extra"
+    echo "$status_extra" | grep -q "Available wallpapers (7):"
+    echo "$status_extra" | grep -q "noctalia-aurora (extra:"
+
+    "$gw" set noctalia-aurora --state-dir "$state" --extra-dir "$extra"
+    file -b "$state/wallpaper.png" | grep -q "PNG image data, 3840 x 2160"
+    ! cmp -s "$state/wallpaper.png" "${greeterWallpapers}/rendered/01-noctalia-aurora.png"
+
+    "$gw" set custom-extra --state-dir "$state" --extra-dir "$extra"
+    file -b "$state/wallpaper.png" | grep -q "PNG image data, 3840 x 2160"
+
+    "$gw" set custom-jpg --state-dir "$state" --extra-dir "$extra"
+    file -b "$state/wallpaper.png" | grep -q "PNG image data"
+
+    # 5. Verify corrupt wallpaper-index recovers to 0 (olo-neon)
+    printf 'garbage\n' > "$state/wallpaper-index"
+    "$gw" sync --state-dir "$state" --extra-dir "$noextra"
+    test "$(cat "$state/wallpaper-index")" = "0"
+    test "$(cat "$state/wallpaper-current")" = "olo-neon"
+    cmp -s "$state/wallpaper.png" "${greeterWallpapers}/rendered/00-olo-neon.png"
+
+    touch "$out"
+  '';
   suiteTools = pkgs.symlinkJoin {
     name = "noctalia-suite-tools";
-    paths = [ shell umbriel greeter pkgs.foot pkgs.wl-clipboard pkgs.libnotify displayCycle killWindow sgHolidaysUpdate gpuStatus rsyncStatus rcloneStatus ];
+    paths = [ shell umbriel greeter greeterWallpaper pkgs.foot pkgs.wl-clipboard pkgs.libnotify displayCycle killWindow sgHolidaysUpdate gpuStatus rsyncStatus rcloneStatus ];
   };
   btopTemplate = pkgs.writeText "noctalia-btop.theme" ''
     # btop theme generated by noctalia (system-theme aware, multi-hue text & meters)
@@ -625,7 +1041,10 @@ PY
     ExecStart=
     ExecStart=${lib.getExe drmLauncher} ${lib.getExe umbriel} -c %h/.config/umbriel/config.toml
   '';
-  greeterSettings = toml.generate "greeter-suite.toml" (import ./greeter-settings.nix { inherit theme; });
+  greeterSettings = toml.generate "greeter-suite.toml" (import ./greeter-settings.nix {
+    inherit theme;
+    wallpaperPath = "/var/lib/noctalia-greeter/wallpaper.png";
+  });
   validatedSuite = pkgs.runCommand "noctalia-suite-validated" { } ''
     test -f ${gpuSelectionCheck}
     test -f ${displayCycleCheck}
@@ -643,6 +1062,7 @@ PY
     test -f ${pluginLintCheck}
     test -f ${alwaysOnPluginCheck}
     test -f ${btopThemeCheck}
+    test -f ${greeterWallpaperCheck}
     export NOCTALIA_STATE_HOME="$TMPDIR/noctalia-suite-validation"
     export NOCTALIA_CONFIG_HOME=${configHome}
     ${lib.getExe shell} config validate ${shellConfig}
@@ -710,7 +1130,7 @@ in {
   inherit (theme) kittyPalettes;
   inherit umbrielShadersPlugin;
   inherit screenToolkitPlugin screenshotMenuPlugin;
-  inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings sessionEntry syncSettings syncSettingsCheck;
+  inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings greeterWallpapers greeterWallpaper greeterWallpaperCheck sessionEntry syncSettings syncSettingsCheck;
   inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;

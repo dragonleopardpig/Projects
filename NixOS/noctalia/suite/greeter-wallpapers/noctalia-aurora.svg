@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="b1" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#c7a1d8" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#c7a1d8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b2" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#e0b7c9" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#e0b7c9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b3" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#a984c4" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#a984c4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b4" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#6b4f8a" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#6b4f8a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="vignette" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0.6" stop-color="#0e0b14" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0e0b14" stop-opacity="0.85"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#120e18"/>
+
+  <!-- Blobs -->
+  <ellipse cx="300"  cy="250" rx="700" ry="450" fill="url(#b4)"/>
+  <ellipse cx="1600" cy="200" rx="650" ry="420" fill="url(#b1)"/>
+  <ellipse cx="1450" cy="900" rx="750" ry="480" fill="url(#b3)"/>
+  <ellipse cx="350"  cy="950" rx="600" ry="380" fill="url(#b2)"/>
+  <ellipse cx="960"  cy="560" rx="520" ry="300" fill="url(#b4)" opacity="0.6"/>
+
+  <!-- Vignette keeps edges dark and the center calm -->
+  <rect width="1920" height="1080" fill="url(#vignette)"/>
+</svg>

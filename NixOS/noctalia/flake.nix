@@ -59,7 +59,7 @@
       packages.${system} = {
         default = suite.suiteSession;
         noctalia = shell;
-        inherit (suite) suiteSession suiteConfig validatedSuite suiteTools drmLauncher lockPowerTest syncSettings agentStatus agentHooks gpuStatus rsyncStatus rcloneStatus displayCycle killWindow sgHolidaysUpdate;
+        inherit (suite) suiteSession suiteConfig validatedSuite suiteTools drmLauncher lockPowerTest syncSettings agentStatus agentHooks gpuStatus rsyncStatus rcloneStatus displayCycle killWindow sgHolidaysUpdate greeterWallpaper;
         umbriel = suite.umbriel;
         greeter = suite.greeter;
       };
@@ -88,6 +88,7 @@
         pluginLint = suite.pluginLintCheck;
         alwaysOnPlugin = suite.alwaysOnPluginCheck;
         btopTheme = suite.btopThemeCheck;
+        greeterWallpaper = suite.greeterWallpaperCheck;
       };
       nixosModules.suite = import ./suite/nixos-module.nix {
         inherit suite pkgs;
