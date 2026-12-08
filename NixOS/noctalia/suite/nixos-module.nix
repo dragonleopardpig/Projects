@@ -1,4 +1,4 @@
-{ suite, pkgs }:
+{ suite, pkgs, luciole }:
 let desktopPkgs = pkgs;
 in { config, lib, pkgs, ... }:
 let
@@ -47,10 +47,10 @@ in {
     services.power-profiles-daemon.enable = lib.mkDefault true;
     xdg.portal = {
       enable = true;
-      extraPortals = [ desktopPkgs.xdg-desktop-portal-umbriel pkgs.xdg-desktop-portal-gtk ];
+      extraPortals = [ desktopPkgs.xdg-desktop-portal-umbriel luciole pkgs.xdg-desktop-portal-gtk ];
       config.umbriel = {
         default = [ "umbriel" "gtk" ];
-        "org.freedesktop.impl.portal.FileChooser" = [ "gtk" ];
+        "org.freedesktop.impl.portal.FileChooser" = [ "luciole" "gtk" ];
       };
     };
     # The main configuration pins these to Hyprland/wayland-1. Both desktop

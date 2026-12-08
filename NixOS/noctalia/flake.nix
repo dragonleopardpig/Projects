@@ -8,6 +8,10 @@
 
   inputs = {
     noctalia.url = "github:noctalia-dev/noctalia/cachix";
+    luciole = {
+      url = "github:noctalia-dev/luciole/v1.0.0";
+      inputs.nixpkgs.follows = "noctalia/nixpkgs";
+    };
     noctalia-agent-status = { url = "github:dragonleopardpig/noctalia-agent-status"; inputs.nixpkgs.follows = "noctalia/nixpkgs"; };
     noctalia-always-on = { url = "github:dragonleopardpig/noctalia-always-on"; inputs.nixpkgs.follows = "noctalia/nixpkgs"; };
     noctalia-backup-status = { url = "github:dragonleopardpig/noctalia-backup-status"; inputs.nixpkgs.follows = "noctalia/nixpkgs"; };
@@ -17,7 +21,7 @@
     noctalia-rsync-status = { url = "github:dragonleopardpig/noctalia-rsync-status"; inputs.nixpkgs.follows = "noctalia/nixpkgs"; };
   };
 
-  outputs = { self, noctalia, noctalia-agent-status, noctalia-always-on, noctalia-backup-status, noctalia-gpu-status, noctalia-kitty-control, noctalia-rclone-control, noctalia-rsync-status }:
+  outputs = { self, noctalia, luciole, noctalia-agent-status, noctalia-always-on, noctalia-backup-status, noctalia-gpu-status, noctalia-kitty-control, noctalia-rclone-control, noctalia-rsync-status }:
     let
       system = "x86_64-linux";
       pkgs = noctalia.inputs.nixpkgs.legacyPackages.${system};
@@ -84,7 +88,10 @@
         pluginLint = suite.pluginLintCheck;
         alwaysOnPlugin = suite.alwaysOnPluginCheck;
       };
-      nixosModules.suite = import ./suite/nixos-module.nix { inherit suite pkgs; };
+      nixosModules.suite = import ./suite/nixos-module.nix {
+        inherit suite pkgs;
+        luciole = luciole.packages.${system}.default;
+      };
       homeManagerModules.suite = { lib, ... }:
         let
           sgHolidayFiles = builtins.readDir ./suite/calendars/sg-holidays;
