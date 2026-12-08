@@ -407,6 +407,11 @@ local state = "idle"'
     theme[followed_fg]="{{colors.on_secondary.default.hex}}"
     THEME
   '';
+  # Use the official Luciole template with the pinned shell.
+  lucioleTemplate = pkgs.fetchurl {
+    url = "https://raw.githubusercontent.com/noctalia-dev/noctalia/a5444b9a2c2bc7c1aed5c59298a268e45de14055/assets/templates/luciole/colors.toml";
+    hash = "sha256-IBqEGxaZit1qZHEv7LzpTjpZ0ZndntYpLQasZSQ6J/g=";
+  };
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
@@ -414,6 +419,7 @@ local state = "idle"'
     kittyReloadCommand = "${pkgs.procps}/bin/pkill -USR1 -x kitty || true; ${pkgs.procps}/bin/pkill -USR1 -x '[.]kitty-wrapped' || true";
     btopTemplate = toString btopTemplate;
     btopReloadCommand = "${pkgs.procps}/bin/pkill -USR2 -x btop || true";
+    lucioleTemplate = toString lucioleTemplate;
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
