@@ -134,6 +134,11 @@ in
   # Auto-select kernel backlight per output, with DDC/CI for external monitors.
   brightness.enable_ddcutil = true;
   lockscreen = { enabled = true; lock_before_suspend = true; };
+  # Safety net for the keyboard lights put out by F1 (noctalia-lock-and-blank):
+  # its own waiter turns them back on when a key wakes the screens, but if that
+  # waiter dies (2026-12-10: a nixos-rebuild switch while locked ended it) the
+  # lights stayed off after unlock.  keys-back is a no-op unless keys-dark is set.
+  hooks.session_unlocked = "$HOME/.local/bin/night-look keys-back";
   idle.behavior = {
     lock = { enabled = true; timeout = 900; action = "lock"; };
     # The existing desktop has hardware-specific DPMS workarounds. Keep blanking opt-in.
