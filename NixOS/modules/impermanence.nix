@@ -31,6 +31,10 @@ let
   targetGroup = config.users.users.${cfg.devTargetUser}.group or "users";
   targetHome = config.users.users.${cfg.devTargetUser}.home or "/home/${cfg.devTargetUser}";
   userScratch = "${cfg.devScratchDir}/${cfg.devTargetUser}";
+  scratchUsers = [ cfg.devTargetUser ] ++ cfg.extraDevScratchUsers;
+  # With other login users, each one's caches go to its own dir: "$USER" is
+  # @{PAM_USER} in /etc/pam/environment and expands in /etc/set-environment.
+  envScratch = if cfg.extraDevScratchUsers == [ ] then userScratch else "${cfg.devScratchDir}/$USER";
   scratchSubdirs = [
     "cargo-build"
     "cargo-home"
@@ -171,6 +175,17 @@ in
       description = "User whose Projects/ and home tool caches are scrubbed on boot.";
     };
 
+    extraDevScratchUsers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        Other login users who get their own cache dir under devScratchDir.  When
+        any are listed, the cache variables (CARGO_HOME, UV_CACHE_DIR, ...) point
+        at devScratchDir/$USER instead of devTargetUser's dir, which only that
+        user can write.  Only devTargetUser's Projects and home are scrubbed.
+      '';
+    };
+
     devProjectsDir = lib.mkOption {
       type = lib.types.str;
       default = "/home/thinky/Projects";
@@ -268,11 +283,15 @@ in
     };
 
     systemd.tmpfiles.rules = lib.mkIf cfg.cleanDevArtifacts (
-      [
-        "d ${cfg.devScratchDir} 0755 root root -"
-        "d ${userScratch} 0700 ${cfg.devTargetUser} ${targetGroup} -"
-      ]
-      ++ map (sub: "d ${userScratch}/${sub} 0700 ${cfg.devTargetUser} ${targetGroup} -") scratchSubdirs
+      [ "d ${cfg.devScratchDir} 0755 root root -" ]
+      ++ lib.concatMap (user:
+        let
+          dir = "${cfg.devScratchDir}/${user}";
+          group = config.users.users.${user}.group or "users";
+        in
+        [ "d ${dir} 0700 ${user} ${group} -" ]
+        ++ map (sub: "d ${dir}/${sub} 0700 ${user} ${group} -") scratchSubdirs
+      ) scratchUsers
     );
 
     environment.sessionVariables = lib.mkIf cfg.cleanDevArtifacts {
@@ -281,19 +300,19 @@ in
       # of different projects lock and evict each other.  build-dir (cargo
       # >= 1.91) moves only the bulky intermediates, one dir per workspace;
       # final binaries stay in ./target (removed at boot by the sweep).
-      CARGO_BUILD_BUILD_DIR = "${userScratch}/cargo-build/{workspace-path-hash}";
-      CARGO_HOME = "${userScratch}/cargo-home";
-      BUN_INSTALL_CACHE_DIR = "${userScratch}/bun";
-      PYTHONPYCACHEPREFIX = "${userScratch}/pycache";
-      UV_CACHE_DIR = "${userScratch}/uv";
-      PIP_CACHE_DIR = "${userScratch}/pip";
-      NPM_CONFIG_CACHE = "${userScratch}/npm";
-      RUFF_CACHE_DIR = "${userScratch}/ruff";
-      MYPY_CACHE_DIR = "${userScratch}/mypy";
-      CCACHE_DIR = "${userScratch}/ccache";
-      GRADLE_USER_HOME = "${userScratch}/gradle";
-      GOMODCACHE = "${userScratch}/go/pkg/mod";
-      GOCACHE = "${userScratch}/go/build";
+      CARGO_BUILD_BUILD_DIR = "${envScratch}/cargo-build/{workspace-path-hash}";
+      CARGO_HOME = "${envScratch}/cargo-home";
+      BUN_INSTALL_CACHE_DIR = "${envScratch}/bun";
+      PYTHONPYCACHEPREFIX = "${envScratch}/pycache";
+      UV_CACHE_DIR = "${envScratch}/uv";
+      PIP_CACHE_DIR = "${envScratch}/pip";
+      NPM_CONFIG_CACHE = "${envScratch}/npm";
+      RUFF_CACHE_DIR = "${envScratch}/ruff";
+      MYPY_CACHE_DIR = "${envScratch}/mypy";
+      CCACHE_DIR = "${envScratch}/ccache";
+      GRADLE_USER_HOME = "${envScratch}/gradle";
+      GOMODCACHE = "${envScratch}/go/pkg/mod";
+      GOCACHE = "${envScratch}/go/build";
     };
 
     environment.systemPackages = lib.mkIf cfg.cleanDevArtifacts [ cleanDevScript ];

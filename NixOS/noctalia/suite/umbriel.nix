@@ -153,7 +153,7 @@ in {
   ]) (lib.range 1 9));
   scratchpad = [
     { name = "terminal"; spawn_when_empty = "kitty --class kitty-dropterm"; }
-    { name = "agent"; spawn_when_empty = "kitty --class kitty-agent -d /home/thinky/Projects -e ${agentCommand}"; }
+    { name = "agent"; spawn_when_empty = "kitty --class kitty-agent -d ~/Projects -e ${agentCommand}"; }
     { name = "volume"; spawn_when_empty = "pavucontrol"; }
     { name = "notepad"; spawn_when_empty = "xed --name notepad --standalone"; }
   ];

@@ -1,0 +1,81 @@
+"""Assertions for tests/user-chx.nix.  usage: test-user-chx.py FACTS.json"""
+import json
+import sys
+
+facts = json.load(open(sys.argv[1]))
+errors = []
+
+
+def check(ok, message):
+    if not ok:
+        errors.append(message)
+
+
+# Only on M90aPro (USER 2026-12-10), system and Home Manager alike.
+check(facts["hostsWithChx"] == ["M90aPro"], f"chx on hosts {facts['hostsWithChx']}")
+check(facts["hostsWithHmChx"] == ["M90aPro"], f"chx home on hosts {facts['hostsWithHmChx']}")
+
+# A login user, not an administrator.
+chx = facts["chx"]
+check(chx["isNormalUser"], "chx is not a normal (login) user")
+check(chx["uid"] == 1001, f"chx uid {chx['uid']}")
+check(chx["home"] == "/home/chx", f"chx home {chx['home']}")
+check("wheel" not in chx["extraGroups"], "chx is in wheel")
+check("chx" not in facts["sudoUsers"], "chx has a sudo rule")
+check(all(g not in chx["extraGroups"] for g in facts["sudoGroups"]), "chx is in a sudo group")
+check(not facts["doas"], "doas is enabled")
+check(not any(a.endswith(":chx") for a in facts["polkitAdmins"]), "chx is a polkit admin")
+check(not any(a == f"unix-group:{g}" for a in facts["polkitAdmins"] for g in chx["extraGroups"]),
+      "a chx group is a polkit admin group")
+# Immutable users on the wiped root: the password must come from /persist.
+check(not facts["mutableUsers"], "users are mutable")
+check(chx["hashedPasswordFile"] == "/persist/passwords/chx",
+      f"chx password file {chx['hashedPasswordFile']}")
+
+# The same desktop as thinky.
+hm_chx, hm_thinky = facts["hm"]["chx"], facts["hm"]["thinky"]
+check(hm_chx["home"] == "/home/chx" and hm_chx["username"] == "chx", "chx home-manager identity")
+for f in ["umbriel/config.toml", "noctalia-suite/noctalia/config.toml",
+          "systemd/user/umbriel.service.d/zz-noctalia-user-config.conf"]:
+    check(f in hm_chx["configFiles"], f"chx lacks the desktop file {f}")
+shared = set(hm_thinky["configFiles"]) & set(hm_chx["configFiles"])
+check(len(shared) >= 0.9 * len(hm_chx["configFiles"]), "chx config files differ from thinky's")
+check(hm_chx["gitEnabled"], "git not enabled for chx")
+
+# None of thinky's accounts, sync daemons, work launchers or Emacs setup.
+personal_services = ["filelu-update", "filelu-mount", "mega-cmd"]
+personal_prefixes = ("scramble", "gdrive", "protondrive", "rclone-mega")
+for s in personal_services:
+    check(s in hm_thinky["services"], f"thinky lost the service {s}")
+    check(s not in hm_chx["services"], f"chx has thinky's service {s}")
+check(not [s for s in hm_chx["services"] if s.startswith(personal_prefixes)],
+      f"chx has cloud-sync services {[s for s in hm_chx['services'] if s.startswith(personal_prefixes)]}")
+check(any(s.startswith(personal_prefixes) for s in hm_thinky["services"]), "thinky lost cloud sync")
+check("filelu-update" not in hm_chx["paths"], "chx has the FileLu path unit")
+for e in ["trident", "kraken", "filelu-update", "filelusync"]:
+    check(e in hm_thinky["desktopEntries"], f"thinky lost the launcher {e}")
+    check(e not in hm_chx["desktopEntries"], f"chx has thinky's launcher {e}")
+for f in [".emacs.d/init.el", ".emacs.d/early-init.el", ".local/bin/emacs-bootstrap", ".local/bin/mega-runner"]:
+    check(f in hm_thinky["files"], f"thinky lost {f}")
+    check(f not in hm_chx["files"], f"chx has thinky's {f}")
+check(hm_chx["gitUser"] == {}, f"chx has a git identity {hm_chx['gitUser']}")
+check(hm_thinky["gitUser"].get("name") == "dragonleopardpig", "thinky lost the git identity")
+
+# Own dev caches on M90aPro; the other hosts keep thinky's fixed path.
+check("d /var/cache/dev/chx 0700 chx users -" in facts["tmpfiles"], "no /var/cache/dev/chx")
+check("d /var/cache/dev/thinky 0700 thinky users -" in facts["tmpfiles"], "no /var/cache/dev/thinky")
+cargo = facts["cargoHome"]
+check(cargo["M90aPro"] == "/var/cache/dev/$USER/cargo-home", f"M90aPro CARGO_HOME {cargo['M90aPro']}")
+for host, value in cargo.items():
+    if host != "M90aPro":
+        check(value == "/var/cache/dev/thinky/cargo-home", f"{host} CARGO_HOME {value}")
+check('CARGO_HOME   DEFAULT="/var/cache/dev/@{PAM_USER}/cargo-home"' in facts["pamEnvironment"],
+      "PAM does not expand the cache dir per user")
+
+# No gvfs during activation: it left a dead ~/.gvfs FUSE mount (backup error).
+check(facts["chxActivationEnv"].get("GIO_USE_VFS") == "local", "chx activation may start gvfs")
+
+if errors:
+    print("user-chx: FAILED\n  " + "\n  ".join(errors))
+    sys.exit(1)
+print("user-chx: all checks passed")

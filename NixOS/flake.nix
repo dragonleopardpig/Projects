@@ -644,6 +644,7 @@
             home-manager.users.thinky = {
               imports = [
                 ./home.nix
+                ./home-personal.nix
                 inputs.noctalia-suite.homeManagerModules.suite
               ];
             };
@@ -709,6 +710,19 @@
       checks.x86_64-linux.backup-pool = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "backup-pool-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests/test-backup-pool.py} ${./scripts/backup-pool.py}
+          touch $out
+        '';
+      # chx: login user on M90aPro only, not an admin, shared desktop, none of
+      # thinky's accounts (hosts/M90aPro/user-chx.nix, home-personal.nix).
+      checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {
+        inherit (nixpkgs) lib;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        configs = inputs.self.nixosConfigurations;
+      };
+      # seed-desktop-user (scripts/seed-desktop-user.sh): GUI tweaks + wallpapers to another user.
+      checks.x86_64-linux.seed-desktop-user = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "seed-desktop-user-checked" { } ''
+          bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
           touch $out
         '';
       # VM rehearsal of the M90aPro ext4 -> btrfs migration tool.
@@ -820,6 +834,8 @@
         extraSpecialArgs = { inherit inputs; scrambleHostName = "M90aPro"; };
         modules = [
           ./home.nix
+          ./home-personal.nix
+          { home.username = "thinky"; home.homeDirectory = "/home/thinky"; }
         ];
       };
     };

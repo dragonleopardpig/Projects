@@ -9,6 +9,7 @@ in
     ./layouts.nix
     ./backup.nix
     ./nvidia-prime.nix
+    ./user-chx.nix
   ];
 
   # Noctalia Suite desktop (Shell, Umbriel, Greeter + Strata), as on CRUCIAL-SSD.

@@ -73,7 +73,8 @@ in
   wallpaper = {
     enabled = true;
     default.path = toString wallpaper;
-    directory = "/home/thinky/Pictures/Wallpapers";
+    # (~ expands per user on read: Noctalia pathStringField)
+    directory = "~/Pictures/Wallpapers";
     transition = [ "fade" "wipe" "disc" "stripes" "zoom" "honeycomb" "vortex" "pixel" "diamond" "golden" "melt" ];
     transition_duration = 1500;
     automation = {
