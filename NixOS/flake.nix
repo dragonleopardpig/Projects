@@ -712,6 +712,22 @@
           python3 ${./tests/test-backup-pool.py} ${./scripts/backup-pool.py}
           touch $out
         '';
+      # Kvantum light theme: text on every highlight fill (selected rows, hovered
+      # menu items, pressed buttons) reaches WCAG AA against that fill.
+      checks.x86_64-linux.kvantum-contrast = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "kvantum-contrast-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests/test-kvantum-contrast.py} ${./assets/Kvantum/KvOloNeon-light}
+          touch $out
+        '';
+      # KDE Partition Manager: kpmcore labels partition blocks in black, so the
+      # file-system colours (incl. /etc/xdg overrides) must stay light enough.
+      checks.x86_64-linux.partitionmanager-colors = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "partitionmanager-colors-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          tar -xf ${pkgs.kdePackages.partitionmanager.src} --wildcards '*/src/partitionmanager.kcfg'
+          python3 ${./tests/test-partitionmanager-colors.py} */src/partitionmanager.kcfg \
+            ${./assets/partitionmanager/partitionmanagerrc}
+          touch $out
+        '';
       # chx: login user on M90aPro only, not an admin, shared desktop, none of
       # thinky's accounts (hosts/M90aPro/user-chx.nix, home-personal.nix).
       checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {

@@ -658,6 +658,9 @@ in
 
   programs.dconf.enable = true;
   programs.partition-manager.enable = true;  # KDE Partition Manager + kpmcore polkit helper
+  # Lighter defaults for the dark file-system colours (LUKS maroon...): kpmcore labels
+  # partition blocks in black. User settings still override, key by key.
+  environment.etc."xdg/partitionmanagerrc".source = ./assets/partitionmanager/partitionmanagerrc;
 
   # Enable CUPS to print documents.
   services.printing.enable = true;

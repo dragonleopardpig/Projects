@@ -106,8 +106,8 @@ interior.element=button
 indicator.size=9
 text.normal.color=#102b2b
 text.focus.color=#102b2b
-text.press.color=#102b2b
-text.toggle.color=#102b2b
+text.press.color=#f1fffa
+text.toggle.color=#f1fffa
 text.shadow=0
 text.margin=1
 text.iconspacing=4
@@ -222,6 +222,7 @@ frame.right=4
 text.normal.color=#405f5b78
 text.focus.color=#123e35
 text.toggle.color=#102b2b
+text.press.color=#102b2b
 frame.expansion=0
 
 [TabFrame]
@@ -250,6 +251,7 @@ text.bold=true
 text.normal.color=#405f5b
 text.focus.color=#007b65
 text.toggle.color=#102b2b
+text.press.color=#f1fffa
 frame.expansion=0
 
 [SizeGrip]
@@ -290,7 +292,7 @@ text.margin=0
 text.normal.color=#102b2b
 text.focus.color=#102b2b
 text.press.color=#102b2b
-text.toggle.color=#102b2b
+text.toggle.color=#f1fffa
 text.bold=false
 frame.expansion=8
 
@@ -315,8 +317,8 @@ text.margin.left=4
 text.margin.right=4
 text.normal.color=#102b2b
 text.focus.color=#102b2b
-text.press.color=#102b2b
-text.toggle.color=#102b2b
+text.press.color=#f1fffa
+text.toggle.color=#f1fffa
 frame.expansion=0
 
 [Splitter]
@@ -352,6 +354,8 @@ interior.element=menuitem
 indicator.element=menuitem
 text.normal.color=#102b2b
 text.focus.color=#102b2b
+text.press.color=#f1fffa
+text.toggle.color=#f1fffa
 text.margin.top=1
 text.margin.bottom=1
 text.margin.left=15
@@ -384,6 +388,8 @@ text.margin.top=0
 text.margin.bottom=0
 text.normal.color=#102b2b33
 text.focus.color=#102b2b
+text.press.color=#f1fffa
+text.toggle.color=#f1fffa
 frame.expansion=0
 
 [TitleBar]
@@ -403,6 +409,7 @@ inherits=PanelButtonCommand
 interior.element=combo
 frame.element=combo
 text.press.color=#102b2b
+text.toggle.color=#f1fffa
 indicator.element=carrow
 
 [Menu]
