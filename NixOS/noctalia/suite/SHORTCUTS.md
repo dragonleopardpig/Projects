@@ -17,7 +17,9 @@ The existing Hyprland bindings in `home.nix` are the source for these bindings.
 | Super+S | Sioyek, new window |
 | Super+Y | Yazi in Kitty |
 | Super+M | Minder |
-| Super+T | Toggle terminal scratchpad |
+| Super+L | Luciole file manager |
+| Super+T | Trident Optics |
+| Ctrl+Super+T | Toggle terminal scratchpad |
 | Super+C | Toggle Antigravity AI agent scratchpad |
 | Click AI/status widget | Toggle the same agent scratchpad; Working/Waiting/Done/Error follow lifecycle hooks |
 | Super+Shift+C | Pop/detach AI agent scratchpad into regular workspace window |
@@ -66,7 +68,7 @@ Umbriel uses the dwindle layout by default.
 | Volume / mute / microphone-mute keys | Native Noctalia controls and OSD |
 | Media play / pause / next / previous keys | Native media controls |
 | F5 / F6, brightness keys | Brightness down / up for the selected monitor |
-| F1, Super+L, Ctrl+Alt+L | Lock, then power off monitors; keyboard-only wake |
+| F1, Ctrl+Super+L, Ctrl+Alt+L | Lock, then power off monitors; keyboard-only wake |
 | F7, display-switch key | Cycle external-only, internal-only, extended displays |
 | F8 | DDC input 0x0f on a desktop without an internal panel |
 | Super+F7 | Restore Sioyek keyboard lighting |
@@ -93,7 +95,6 @@ runtime and leaves laptop inputs alone.
 | Super+Shift+W | Wallpaper picker |
 | Super+Shift+E | Session menu |
 | Super+O | Overview |
-| Super+L | Lock and power off monitors |
 | Super+Ctrl+F | True fullscreen |
 | Super+Shift+T | Toggle floating |
 | Super+Shift+arrows | Move window/column |
@@ -110,7 +111,7 @@ runtime and leaves laptop inputs alone.
 - Use Super+right drag for resizing. Hyprland's alternate Super+Alt+left-drag
   resize gesture is not configurable in this Umbriel version.
 - Super+A reloads shell configuration; it does not restart a stuck process.
-- F1/Super+L/Ctrl+Alt+L use Noctalia's native lock and wait for a safe lock frame
+- F1, Ctrl+Super+L, and Ctrl+Alt+L use Noctalia's native lock and wait for a safe lock frame
   before powering displays off. The suite patches Umbriel so mouse motion,
   clicks, scrolling, touch and gestures do not wake DPMS-off outputs; a keyboard
   press does. The compositor change takes effect when a new session starts.

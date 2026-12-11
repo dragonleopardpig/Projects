@@ -170,7 +170,7 @@ Brightness selects a kernel backlight for the relevant panel or DDC/CI for an
 external display. [The shortcut reference](SHORTCUTS.md) documents display
 switching and the familiar application/window shortcuts.
 
-F1, Super+L, and Ctrl+Alt+L lock before powering monitors off. Noctalia waits
+F1, Ctrl+Super+L, and Ctrl+Alt+L lock before powering monitors off. Noctalia waits
 for an acknowledged safe lock frame. The helper holds a lid-switch inhibitor
 while displays are dark. A local Umbriel patch restricts DPMS wake to keyboard
 presses; pointer activity still resets idle timers. Automatic idle blanking is

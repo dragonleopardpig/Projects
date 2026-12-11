@@ -80,6 +80,8 @@ in {
     "Mod+S" = spawn "$HOME/.local/bin/sioyek --new-window";
     "Mod+Y" = spawn "kitty -e yazi";
     "Mod+M" = spawn "minder";
+    "Mod+L" = spawn "luciole";
+    "Mod+T" = spawn "${lib.getExe' pkgs.gtk3 "gtk-launch"} trident";
     "Mod+Return" = spawn terminalCommand;
     "Mod+Space" = spawn "noctalia msg panel-toggle launcher";
     "Mod+Shift+V" = spawn "noctalia msg panel-toggle clipboard";
@@ -111,7 +113,7 @@ in {
     "Ctrl+Alt+Right" = "workspace-next";
     "Alt+Tab" = spawn "noctalia msg window-switcher";
     "Mod+Tab" = "window-focus-previous";
-    "Mod+T" = "scratchpad-toggle:terminal";
+    "Mod+Ctrl+T" = "scratchpad-toggle:terminal";
     "Mod+C" = "scratchpad-toggle:agent";
     "Mod+Shift+C" = "window-toggle-scratchpad:agent";
     "Mod+V" = "scratchpad-toggle:volume";
@@ -142,7 +144,7 @@ in {
   } // {
     "Mod+Shift+Escape" = spawn stopRecordingCommand;
     "F1" = spawn lockCommand;
-    "Mod+L" = spawn lockCommand;
+    "Mod+Ctrl+L" = spawn lockCommand;
     "Ctrl+Alt+L" = { action = "spawn:${lockCommand}"; allow_when_locked = true; repeat = false; };
     "F7" = spawn displayCycleCommand;
     "XF86Display" = spawn displayCycleCommand;
