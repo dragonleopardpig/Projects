@@ -657,6 +657,7 @@ in
   systemd.user.settings.Manager.DefaultTimeoutStopSec = "4s";
 
   programs.dconf.enable = true;
+  programs.partition-manager.enable = true;  # KDE Partition Manager + kpmcore polkit helper
 
   # Enable CUPS to print documents.
   services.printing.enable = true;
@@ -942,7 +943,9 @@ in
     sane-airscan
 
     # ── Disk & Partitioning ──
-    gparted                    # GUI partition editor
+    gparted                    # GUI partition editor (X11 via x11-run)
+    # partitionmanager (KDE) is enabled via programs.partition-manager.enable above;
+    # gnome-disk-utility (GNOME Disks) is in home.nix.
     usbimager                  # Write disk images to USB drives
     smartmontools              # SMART health + drive error log (smartctl -d sat /dev/sda
                                # for the USB-attached PortableSSD root)
