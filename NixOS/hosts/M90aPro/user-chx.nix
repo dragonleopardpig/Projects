@@ -12,11 +12,14 @@
 #
 # The Seagate's Linux-Data (/mnt/backup, ext4) is set by hand on the disk, not
 # here (USER 2026-12-10/11): chx may open it and write to it, thinky's files
-# stay private.  Top folder 1771 (sticky: nobody deletes or renames another's
+# stay invisible.  Top folder 1771 (sticky: nobody deletes or renames another's
 # items) with ACL group:shared:rwx (gid 1500 below) and a default ACL
-# u::rwx,g::---,o::--- (every new item private to its owner); every existing
-# thinky item go-rwx (chx is in "users").  chx sees thinky's names, not their
-# contents.  Modes before: ~/.local/state/linux-data-modes-2026-12-10.txt.
+# u::rwx,g::---,o::--- (every new item private to its owner).  All of thinky's
+# items moved into archive/ (thinky, 700) on 2026-12-11; list in
+# ~/.local/state/linux-data-archive-2026-12-11.txt.  Left at the top: restic/
+# (this host's backup repository, root 700), lost+found, .Trash-1000 and chx/.
+# Syncthing's CRUCIALDATA folder now syncs /mnt/backup/archive/CRUCIALDATA.
+# Modes before: ~/.local/state/linux-data-modes-2026-12-10.txt.
 # WIN-BACKUP (vfat) left mountable by chx: the user's choice.
 { config, lib, inputs, ... }:
 let
