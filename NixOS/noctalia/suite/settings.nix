@@ -60,10 +60,10 @@ in
     panel.open_near_click_control_center = true;
     panel.launcher_placement = "floating";
     screenshot = {
-      pipe_to_command = true;
-      pipe_command = "swappy -f -";
+      directory = "~/Pictures/Screenshots";
+      pipe_to_command = false;
       save_to_file = false;
-      copy_to_clipboard = false;
+      copy_to_clipboard = true;
     };
     session.actions = [
       { action = "lock"; }

@@ -56,7 +56,7 @@ Umbriel uses the dwindle layout by default.
 
 | Shortcut | Action |
 | --- | --- |
-| Print | Select screenshot region |
+| Print | Open the Noctalia screenshot menu |
 | Shift+Print | All-monitor screenshot |
 | Ctrl+Print | Pick screenshot monitor |
 | Alt+Print | Screenshot focused window |
@@ -71,8 +71,9 @@ Umbriel uses the dwindle layout by default.
 | F8 | DDC input 0x0f on a desktop without an internal panel |
 | Super+F7 | Restore Sioyek keyboard lighting |
 
-Screenshot captures open Swappy. Press **Ctrl+Shift+S** in Swappy to open Save As.
-Swappy and its Save As dialog open above fullscreen application windows.
+Plain captures copy to the clipboard. Choose **Region + annotate** in the menu
+to open Noctalia's editor. Press **Ctrl+S** in the editor to save a PNG with an
+automatic filename in `~/Pictures/Screenshots`.
 Numbered captures save directly to `Pictures/Screenshots/<series>/` with filenames
 `<series>-01.png`, `<series>-02.png`, and so on. The first capture creates a
 timestamped series folder.
