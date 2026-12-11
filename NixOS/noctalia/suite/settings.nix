@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -108,6 +108,10 @@ in
       user.luciole = {
         input_path = lucioleTemplate;
         output_path = "$XDG_CONFIG_HOME/luciole/colors.toml";
+      };
+      user.kvantum = {
+        input_path = kvantumTemplate;
+        output_path = "$XDG_CONFIG_HOME/Kvantum/kvantum.kvconfig";
       };
     };
   };

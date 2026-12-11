@@ -535,10 +535,9 @@ in
     container_additional_volumes="/nix/store:/nix/store:ro /etc/profiles/per-user:/etc/profiles/per-user:ro /etc/static/profiles/per-user:/etc/static/profiles/per-user:ro"
   '';
   xdg.configFile."Kvantum/KvOloNeon".source = ./assets/Kvantum/KvOloNeon;
-  xdg.configFile."Kvantum/kvantum.kvconfig".text = ''
-    [General]
-    theme=KvOloNeon
-  '';
+  xdg.configFile."Kvantum/KvOloNeon-dark/KvOloNeon-dark.kvconfig".source = ./assets/Kvantum/KvOloNeon/KvOloNeon.kvconfig;
+  xdg.configFile."Kvantum/KvOloNeon-dark/KvOloNeon-dark.svg".source = ./assets/Kvantum/KvOloNeon/KvOloNeon.svg;
+  xdg.configFile."Kvantum/KvOloNeon-light".source = ./assets/Kvantum/KvOloNeon-light;
   
   # Pyprland configuration
   xdg.configFile."pypr/config.toml".text = ''
@@ -2833,10 +2832,8 @@ in
 
   qt = {
     enable = true;
-    # Follow Noctalia's light/dark mode via org.freedesktop.appearance.color-scheme
-    # (KvOloNeon is dark-only, so kvantum locked Qt/KDE apps in dark mode).
-    platformTheme.name = "xdgdesktopportal";
-    style.name = "Fusion";
+    platformTheme.name = "kvantum";
+    style.name = "kvantum";
   };
 
   wayland.windowManager.hyprland = {

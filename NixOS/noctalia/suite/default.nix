@@ -987,6 +987,10 @@ PY
     url = "https://raw.githubusercontent.com/noctalia-dev/noctalia/a5444b9a2c2bc7c1aed5c59298a268e45de14055/assets/templates/luciole/colors.toml";
     hash = "sha256-IBqEGxaZit1qZHEv7LzpTjpZ0ZndntYpLQasZSQ6J/g=";
   };
+  kvantumTemplate = pkgs.writeText "noctalia-kvantum.kvconfig" ''
+    [General]
+    theme=KvOloNeon-{{ mode }}
+  '';
   shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
@@ -995,6 +999,7 @@ PY
     btopTemplate = toString btopTemplate;
     btopReloadCommand = "${pkgs.procps}/bin/pkill -USR2 -x btop || true";
     lucioleTemplate = toString lucioleTemplate;
+    kvantumTemplate = toString kvantumTemplate;
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;
