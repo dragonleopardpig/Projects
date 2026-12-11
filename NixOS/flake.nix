@@ -712,11 +712,11 @@
           python3 ${./tests/test-backup-pool.py} ${./scripts/backup-pool.py}
           touch $out
         '';
-      # Kvantum light theme: text on every highlight fill (selected rows, hovered
-      # menu items, pressed buttons) reaches WCAG AA against that fill.
+      # Kvantum light and dark themes: text on every highlight fill (selected rows,
+      # hovered menu items, pressed buttons) reaches WCAG AA against that fill.
       checks.x86_64-linux.kvantum-contrast = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "kvantum-contrast-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
-          python3 ${./tests/test-kvantum-contrast.py} ${./assets/Kvantum/KvOloNeon-light}
+          python3 ${./tests/test-kvantum-contrast.py} ${./assets/Kvantum/KvOloNeon-light} ${./assets/Kvantum/KvOloNeon}
           touch $out
         '';
       # Yazi flavor that Noctalia renders from the OLO-Neon palette: every text
