@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -112,6 +112,11 @@ in
       user.kvantum = {
         input_path = kvantumTemplate;
         output_path = "$XDG_CONFIG_HOME/Kvantum/kvantum.kvconfig";
+      };
+      user.yazi = {
+        input_path = yaziTemplate;
+        output_path = "$XDG_CONFIG_HOME/yazi/flavors/noctalia.yazi/flavor.toml";
+        post_hook = yaziReloadCommand;
       };
     };
   };

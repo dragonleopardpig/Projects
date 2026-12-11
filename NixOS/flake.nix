@@ -719,6 +719,16 @@
           python3 ${./tests/test-kvantum-contrast.py} ${./assets/Kvantum/KvOloNeon-light}
           touch $out
         '';
+      # Yazi flavor that Noctalia renders from the OLO-Neon palette: every text
+      # style readable in both dark and light mode.
+      checks.x86_64-linux.yazi-flavor = let
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        theme = import ./noctalia/suite/theme.nix { inherit pkgs; };
+      in
+        pkgs.runCommand "yazi-flavor-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests/test-yazi-flavor.py} ${theme.palette} ${./noctalia/suite/yazi-flavor.toml}
+          touch $out
+        '';
       # KDE Partition Manager: kpmcore labels partition blocks in black, so the
       # file-system colours (incl. /etc/xdg overrides) must stay light enough.
       checks.x86_64-linux.partitionmanager-colors = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in

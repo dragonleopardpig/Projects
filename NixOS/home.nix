@@ -55,7 +55,7 @@ let
 in
 {
   home.sessionVariables = {
-    BROWSER = "firefox";
+    BROWSER = "google-chrome-stable";
     EDITOR = "lapce";
     VISUAL = "lapce";
   };
@@ -3843,7 +3843,8 @@ in
     };
     settings = {
       confirm_os_window_close = 0;
-      open_url_with = "firefox";
+      # Follow the system default browser (Google Chrome, xdg.mime).
+      open_url_with = "default";
       detect_urls = "yes";
       dynamic_background_opacity = true;
       enable_audio_bell = false;
@@ -4033,6 +4034,12 @@ Please diagnose what caused them and explain how to resolve them."
   programs.yazi = {
     enable = true;
     shellWrapperName = "y";
+    # Noctalia renders flavors/noctalia.yazi/flavor.toml from the active palette
+    # (noctalia/suite/yazi-flavor.toml), so Yazi follows its light/dark mode.
+    theme.flavor = {
+      dark = "noctalia";
+      light = "noctalia";
+    };
     settings = {
       mgr = {
         ratio = [

@@ -114,11 +114,12 @@ in {
     "Alt+Tab" = spawn "noctalia msg window-switcher";
     "Mod+Tab" = "window-focus-previous";
     "Mod+Ctrl+T" = "scratchpad-toggle:terminal";
-    "Mod+C" = "scratchpad-toggle:agent";
+    "Mod+C" = spawn "google-chrome-stable";
+    "Mod+A" = "scratchpad-toggle:agent";
     "Mod+Shift+C" = "window-toggle-scratchpad:agent";
     "Mod+V" = "scratchpad-toggle:volume";
     "Mod+X" = "scratchpad-toggle:notepad";
-    "Mod+A" = spawn "noctalia msg config-reload";
+    "Mod+Ctrl+A" = spawn "noctalia msg config-reload";
     "Mod+Shift+A" = spawn "noctalia msg bar-toggle";
     "Mod+F7" = spawn "sioyek-keyboard-lights";
     "Mod+Shift+D" = screenshot "annotate --no-freeze-screen";

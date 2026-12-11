@@ -99,7 +99,7 @@ restarts and rebuilds. From a terminal:
 ## Desktop agent
 
 The **AI** widget beside the workspaces toggles the same Antigravity scratchpad
-as **Super+C**. It shows **Working**, **Waiting** (a question needs an answer),
+as **Super+A**. It shows **Working**, **Waiting** (a question needs an answer),
 **Done** or **Error**, in its own colour (Waiting and Error stand out). The agent retains fully
 automatic tool permissions. **Super+Shift+C** detaches its window as before.
 
@@ -123,6 +123,15 @@ Noctalia's built-in Emacs template is disabled by default so desktop reloads do
 not push Noctalia's dark palette over Emacs's `heaven-and-hell` light/dark
 themes (`ef-spring` / `ef-bio` on F4) via `emacsclient`.
 `Projects/emacs/noctalia.el` keeps `my/load-noctalia-theme` strictly opt-in.
+
+Yazi follows the light/dark mode through a user template: Noctalia renders
+`yazi-flavor.toml` to `~/.config/yazi/flavors/noctalia.yazi/flavor.toml`, which
+Home Manager's `theme.toml` selects for both schemes. Open Yazi windows repaint
+when kitty reports the scheme change, and the template's hook (`ya emit-to 0
+app:theme`) repaints them again once the new palette is written. Badges use matched
+pairs (primary/on_primary, …), never ANSI names: the light terminal palette's
+"white" and "gray" are dark. `tests/test-yazi-flavor.py` (flake check
+`yazi-flavor`) renders it for both modes and checks every text style.
 
 [OLO-Neon](theme/README.md) uses teal control fills with dark text, mint/cyan
 secondary colors, and magenta window outlines and orbital wallpaper curves.

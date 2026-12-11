@@ -7,6 +7,7 @@ The existing Hyprland bindings in `home.nix` are the source for these bindings.
 
 | Shortcut | Action |
 | --- | --- |
+| Super+C | Google Chrome (default browser) |
 | Super+F | Firefox |
 | Super+Q | Kitty |
 | Super+E | Emacs |
@@ -20,7 +21,7 @@ The existing Hyprland bindings in `home.nix` are the source for these bindings.
 | Super+L | Luciole file manager |
 | Super+T | Trident Optics |
 | Ctrl+Super+T | Toggle terminal scratchpad |
-| Super+C | Toggle Antigravity AI agent scratchpad |
+| Super+A | Toggle Antigravity AI agent scratchpad |
 | Click AI/status widget | Toggle the same agent scratchpad; Working/Waiting/Done/Error follow lifecycle hooks |
 | Super+Shift+C | Pop/detach AI agent scratchpad into regular workspace window |
 | Super+V | Toggle Pavucontrol scratchpad |
@@ -50,7 +51,7 @@ Umbriel uses the dwindle layout by default.
 | Super+middle click | Toggle floating |
 | Super+Z | Maximize to the output edges (window zoom) |
 | Pause | Workspace/window overview |
-| Super+A | Reload Noctalia's configuration |
+| Ctrl+Super+A | Reload Noctalia's configuration |
 | Super+Shift+A | Toggle the Noctalia bar |
 | Super+Escape | Exit session, with compositor confirmation |
 
@@ -110,7 +111,7 @@ runtime and leaves laptop inputs alone.
   compositor does not expose a mirror action, so duplicate mode is omitted.
 - Use Super+right drag for resizing. Hyprland's alternate Super+Alt+left-drag
   resize gesture is not configurable in this Umbriel version.
-- Super+A reloads shell configuration; it does not restart a stuck process.
+- Ctrl+Super+A reloads shell configuration; it does not restart a stuck process.
 - F1, Ctrl+Super+L, and Ctrl+Alt+L use Noctalia's native lock and wait for a safe lock frame
   before powering displays off. The suite patches Umbriel so mouse motion,
   clicks, scrolling, touch and gestures do not wake DPMS-off outputs; a keyboard

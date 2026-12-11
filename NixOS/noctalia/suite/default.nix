@@ -1000,6 +1000,10 @@ PY
     btopReloadCommand = "${pkgs.procps}/bin/pkill -USR2 -x btop || true";
     lucioleTemplate = toString lucioleTemplate;
     kvantumTemplate = toString kvantumTemplate;
+    # Yazi re-reads its flavor when kitty reports a scheme change; the hook makes
+    # every open Yazi rebuild its theme once the new palette is on disk.
+    yaziTemplate = "${./yazi-flavor.toml}";
+    yaziReloadCommand = "${pkgs.yazi}/bin/ya emit-to 0 app:theme >/dev/null 2>&1 || true";
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
     killWindowCommand = lib.getExe killWindow;

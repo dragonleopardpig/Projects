@@ -557,18 +557,18 @@ in
       # dvi-view (home.nix): dvipdfmx, then Sioyek.
       "application/x-dvi" = [ "dvi-view.desktop" ];
       "image/tiff" = [ "imv.desktop" ];
-      "text/html" = [ "firefox.desktop" ];
-      "application/xhtml+xml" = [ "firefox.desktop" ];
-      "text/xml" = [ "firefox.desktop" ];
-      "application/xml" = [ "firefox.desktop" ];
-      "application/rss+xml" = [ "firefox.desktop" ];
-      "application/rdf+xml" = [ "firefox.desktop" ];
-      "x-scheme-handler/http" = [ "firefox.desktop" ];
-      "x-scheme-handler/https" = [ "firefox.desktop" ];
-      "x-scheme-handler/about" = [ "firefox.desktop" ];
-      "x-scheme-handler/unknown" = [ "firefox.desktop" ];
-      "x-scheme-handler/chrome" = [ "firefox.desktop" ];
-      "x-scheme-handler/ftp" = [ "firefox.desktop" ];
+      "text/html" = [ "google-chrome.desktop" ];
+      "application/xhtml+xml" = [ "google-chrome.desktop" ];
+      "text/xml" = [ "google-chrome.desktop" ];
+      "application/xml" = [ "google-chrome.desktop" ];
+      "application/rss+xml" = [ "google-chrome.desktop" ];
+      "application/rdf+xml" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/http" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/https" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/about" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/unknown" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/chrome" = [ "google-chrome.desktop" ];
+      "x-scheme-handler/ftp" = [ "google-chrome.desktop" ];
       "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
       "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
       "text/plain" = [ "lapce.desktop" ];
@@ -847,6 +847,7 @@ in
         "claude-monitor"
         "codex"
         "corefonts"
+        "google-chrome"           # default web browser on every host
         "megasync"
         "nvidia-kernel-modules"   # split out of nvidia-x11 in nixpkgs 2026-11
         "nvidia-settings"
@@ -867,6 +868,11 @@ in
   # List packages installed in system profile. To search, run:
   # $ nix search wget
   environment.systemPackages = with pkgs; [
+
+    # ── Web browser ──
+    # Google Chrome, the default browser (xdg.mime above). Xwayland is off under
+    # Umbriel, so ask for native Wayland; "auto" still picks X11 without Wayland.
+    (google-chrome.override { commandLineArgs = "--ozone-platform-hint=auto --enable-wayland-ime"; })
 
     # ── Archive & Compression ──
     zip                        # Create ZIP archives
