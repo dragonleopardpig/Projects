@@ -75,6 +75,23 @@ check('CARGO_HOME   DEFAULT="/var/cache/dev/@{PAM_USER}/cargo-home"' in facts["p
 # No gvfs during activation: it left a dead ~/.gvfs FUSE mount (backup error).
 check(facts["chxActivationEnv"].get("GIO_USE_VFS") == "local", "chx activation may start gvfs")
 
+# /home/shared for thinky and chx (USER 2026-12-11): fixed gid (the Seagate's ACL
+# stores it), setgid folders with a group read/write default ACL, chx's guide paths.
+group = facts["sharedGroup"]
+check(group is not None and group["gid"] == 1500, f"shared group {group}")
+check(group is not None and sorted(group["members"]) == ["chx", "thinky"], "shared group members")
+check(facts["hostsWithSharedGroup"] == ["M90aPro"], f"shared group on {facts['hostsWithSharedGroup']}")
+for d in ["/home/shared", "/home/shared/plum", "/home/shared/plum-blossom-act2"]:
+    check(f"d {d} 2770 thinky shared -" in facts["tmpfiles"], f"no setgid folder {d}")
+    check(f"a+ {d} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
+          in facts["tmpfiles"], f"no group default ACL on {d}")
+for f in ["Sync", "Projects/plum-blossom-act2"]:
+    check(f in hm_chx["files"], f"chx lacks the guide path ~/{f}")
+    check(f not in hm_thinky["files"], f"thinky's ~/{f} is managed (it must stay thinky's own)")
+
+# uv for every user on every host (the guide's uvx).
+check(all(facts["uvOnHosts"].values()), f"uv missing on {[h for h, v in facts['uvOnHosts'].items() if not v]}")
+
 if errors:
     print("user-chx: FAILED\n  " + "\n  ".join(errors))
     sys.exit(1)

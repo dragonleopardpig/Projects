@@ -10,15 +10,18 @@
 #   sudo chmod 600 /persist/passwords/chx
 #   sudo /run/current-system/bin/switch-to-configuration switch
 #
-# The Seagate's Linux-Data (/mnt/backup, ext4) stays thinky's (USER 2026-12-10,
-# set by hand on the disk, not here): top folder 711 with a default ACL
-# u::rwx,g::---,o::--- (new items private), every existing item go-rwx (chx is
-# in "users"), and /mnt/backup/chx (chx, 700) for chx.  Modes before:
-# ~/.local/state/linux-data-modes-2026-12-10.txt.  WIN-BACKUP (vfat) left
-# mountable by chx: the user's choice.
+# The Seagate's Linux-Data (/mnt/backup, ext4) is set by hand on the disk, not
+# here (USER 2026-12-10/11): chx may open it and write to it, thinky's files
+# stay private.  Top folder 1771 (sticky: nobody deletes or renames another's
+# items) with ACL group:shared:rwx (gid 1500 below) and a default ACL
+# u::rwx,g::---,o::--- (every new item private to its owner); every existing
+# thinky item go-rwx (chx is in "users").  chx sees thinky's names, not their
+# contents.  Modes before: ~/.local/state/linux-data-modes-2026-12-10.txt.
+# WIN-BACKUP (vfat) left mountable by chx: the user's choice.
 { config, lib, inputs, ... }:
 let
   imp = config.custom.impermanence;
+  shared = "/home/shared";
 in
 {
   users.users.chx = {
@@ -34,6 +37,24 @@ in
     hashedPasswordFile = lib.mkIf imp.enable "${imp.persistDir}/passwords/chx";
   };
 
+  # thinky and chx: /home/shared, and writing to the Seagate's Linux-Data.  A
+  # fixed gid, because the Seagate's ACL stores the number and travels with
+  # the disk.  (A new group reaches a session at its next login.)
+  users.groups.shared = {
+    gid = 1500;
+    members = [ "thinky" "chx" ];
+  };
+
+  # Folders both users work in (USER 2026-12-11).  setgid keeps the group on
+  # everything created inside, and the default ACL gives the group read/write
+  # whatever the umask (files copied in with mode 644 come in group read-only:
+  # chmod g+w them).  thinky's own ~/Sync stays private; the Plum Blossom
+  # files were copied in (reflinked) on 2026-12-11.
+  systemd.tmpfiles.rules = lib.concatMap (dir: [
+    "d ${dir} 2770 thinky shared -"
+    "a+ ${dir} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
+  ]) [ shared "${shared}/plum" "${shared}/plum-blossom-act2" ];
+
   # Its own build/package caches under /var/cache/dev/chx (thinky's are 0700).
   custom.impermanence.extraDevScratchUsers = [ "chx" ];
 
@@ -43,10 +64,15 @@ in
   # mount that root's restic backup of /home cannot read (2026-12-10).
   systemd.services.home-manager-chx.environment.GIO_USE_VFS = "local";
 
-  home-manager.users.chx = {
+  home-manager.users.chx = hm: {
     imports = [
       ../../home.nix
       inputs.noctalia-suite.homeManagerModules.suite
     ];
+    # The Plum Blossom guide (~/Sync/Plum_Blossom_hybrid_pipeline.md) names
+    # ~/Sync and ~/Projects/plum-blossom-act2: for chx both are the shared copies.
+    home.file."Sync".source = hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum";
+    home.file."Projects/plum-blossom-act2".source =
+      hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum-blossom-act2";
   };
 }
