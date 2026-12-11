@@ -2833,8 +2833,10 @@ in
 
   qt = {
     enable = true;
-    platformTheme.name = "kvantum";
-    style.name = "kvantum";
+    # Follow Noctalia's light/dark mode via org.freedesktop.appearance.color-scheme
+    # (KvOloNeon is dark-only, so kvantum locked Qt/KDE apps in dark mode).
+    platformTheme.name = "xdgdesktopportal";
+    style.name = "Fusion";
   };
 
   wayland.windowManager.hyprland = {
