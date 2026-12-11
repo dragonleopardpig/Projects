@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate }:
 let
   barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -26,6 +26,9 @@ in
     clipboard_enabled = true;
     # Applications inherit the active session's display.
     launch_apps_as_systemd_services = false;
+    # Their output is otherwise discarded: a failed launch becomes a notification with an
+    # "Ask agent" action (launch-guard.py).
+    launch_apps_custom_command = "${launchGuardCommand} $CMD";
     polkit_agent = true;
     keyboard_layout = {
       custom_labels = {

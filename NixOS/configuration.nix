@@ -757,6 +757,9 @@ in
   security.pam.services.hyprlock = { };
 
   security.rtkit.enable = true;
+  # The setuid pkexec wrapper became opt-in; GParted's launcher runs bare `pkexec`
+  # ("pkexec must be setuid root" without it).
+  security.polkit.enablePkexecWrapper = true;
   # Bubblewrap-based FHS env (EasyConnect launcher): user namespaces.  (The kernel allows
   # unprivileged ones by default; `security.unprivilegedUsernsClone` was removed 2026-11.)
   boot.kernel.sysctl."user.max_user_namespaces" = 15000;

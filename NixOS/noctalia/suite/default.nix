@@ -126,6 +126,23 @@ let
     runtimeInputs = [ umbriel pkgs.grim pkgs.jq pkgs.xdg-user-dirs pkgs.util-linux pkgs.coreutils ];
     text = builtins.readFile ./screenshot-series.sh;
   };
+  # Launcher/dock/taskbar apps run through this (settings.nix launch_apps_custom_command):
+  # a failed launch becomes a notification whose "Ask agent" action opens the agent.
+  launchGuardCheck = pkgs.runCommand "noctalia-launch-guard-checked" {
+    nativeBuildInputs = [ pkgs.python3 ];
+  } ''
+    python3 ${./test-launch-guard.py} ${./launch-guard.py}
+    touch $out
+  '';
+  launchGuard = pkgs.writeShellApplication {
+    name = "noctalia-launch-guard";
+    # notify-send only; the app and kitty come from the session PATH as before.
+    runtimeInputs = [ pkgs.python3 pkgs.libnotify ];
+    text = ''
+      export LAUNCH_GUARD_AGENT=${lib.getExe agentStatus}
+      exec python3 ${./launch-guard.py} "$@"
+    '';
+  };
   killWindowCheck = pkgs.runCommand "noctalia-kill-window-checked" {
     nativeBuildInputs = [ pkgs.python3 ];
   } ''
@@ -983,6 +1000,7 @@ PY
     killWindowCommand = lib.getExe killWindow;
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";
     displayOrientationCommand = lib.getExe displayOrientation;
+    launchGuardCommand = lib.getExe launchGuard;
   });
   configHome = pkgs.runCommand "noctalia-suite-config" { } ''
     mkdir -p $out/noctalia/palettes
@@ -1049,6 +1067,7 @@ PY
     test -f ${gpuSelectionCheck}
     test -f ${displayCycleCheck}
     test -f ${killWindowCheck}
+    test -f ${launchGuardCheck}
     test -f ${sgHolidaysUpdateCheck}
     test -f ${lunarCalendarCheck}
     test -f ${gpuStatusCheck}
@@ -1131,7 +1150,7 @@ in {
   inherit umbrielShadersPlugin;
   inherit screenToolkitPlugin screenshotMenuPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings greeterWallpapers greeterWallpaper greeterWallpaperCheck sessionEntry syncSettings syncSettingsCheck;
-  inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
+  inherit agentStatus agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
   userShellConfig = shellConfig;
