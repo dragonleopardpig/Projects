@@ -10,15 +10,27 @@
 #   sudo chmod 600 /persist/passwords/chx
 #   sudo /run/current-system/bin/switch-to-configuration switch
 #
-# The Seagate's Linux-Data (/mnt/backup, ext4) stays thinky's (USER 2026-12-10,
-# set by hand on the disk, not here): top folder 711 with a default ACL
-# u::rwx,g::---,o::--- (new items private), every existing item go-rwx (chx is
-# in "users"), and /mnt/backup/chx (chx, 700) for chx.  Modes before:
-# ~/.local/state/linux-data-modes-2026-12-10.txt.  WIN-BACKUP (vfat) left
-# mountable by chx: the user's choice.
-{ config, lib, inputs, ... }:
+# The Seagate's Linux-Data (/mnt/backup, ext4) is set by hand on the disk, not
+# here (USER 2026-12-10/11): chx may open it and write to it, thinky's files
+# stay invisible.  Top folder 1771 (sticky: nobody deletes or renames another's
+# items) with ACL group:shared:rwx (gid 1500 below) and a default ACL
+# u::rwx,g::---,o::--- (every new item private to its owner).  All of thinky's
+# items moved into archive/ (thinky, 700) on 2026-12-11; list in
+# ~/.local/state/linux-data-archive-2026-12-11.txt.  Left at the top: restic/
+# (this host's backup repository, root 700), lost+found, .Trash-1000 and chx/.
+# Syncthing's CRUCIALDATA folder now syncs /mnt/backup/archive/CRUCIALDATA.
+# Modes before: ~/.local/state/linux-data-modes-2026-12-10.txt.
+# WIN-BACKUP (vfat) left mountable by chx: the user's choice.
+{ config, lib, pkgs, inputs, ... }:
 let
   imp = config.custom.impermanence;
+  shared = "/home/shared";
+  # thinky's ~/Sync -> /home/shared/plum, scripts pointed at the shared folders.
+  plumRefresh = pkgs.writeShellApplication {
+    name = "plum-refresh";
+    runtimeInputs = with pkgs; [ coreutils findutils gnugrep gnused ];
+    text = lib.removePrefix "#!/usr/bin/env bash\n" (builtins.readFile ../../scripts/plum-refresh.sh);
+  };
 in
 {
   users.users.chx = {
@@ -34,6 +46,37 @@ in
     hashedPasswordFile = lib.mkIf imp.enable "${imp.persistDir}/passwords/chx";
   };
 
+  # thinky and chx: /home/shared, and writing to the Seagate's Linux-Data.  A
+  # fixed gid, because the Seagate's ACL stores the number and travels with
+  # the disk.  (A new group reaches a session at its next login.)
+  users.groups.shared = {
+    gid = 1500;
+    members = [ "thinky" "chx" ];
+  };
+
+  # Folders both users work in (USER 2026-12-11).  setgid keeps the group on
+  # everything created inside, and the default ACL gives the group read/write
+  # whatever the umask (files copied in with mode 644 come in group read-only:
+  # chmod g+w them).  thinky's own ~/Sync stays private.
+  #   plum       the Plum Blossom files, laid out as thinky's ~/Sync (cuts,
+  #              guide, plum-blossom-act2/ scripts); chx's ~/Sync points here
+  #   plum-work  models and intermediate frames (CRUCIAL-SSD keeps them in
+  #              ~/.local/state/plum-work), shared so either user can go on
+  #              with the other's cut.  Installed 2026-12-12: models/ (LaMa,
+  #              Real-ESRGAN x4plus, CodeFormer), dl_rife/ (RIFE v4.6),
+  #              LivePortrait/ (face detector + .venv with CUDA torch) on a
+  #              uv Python in python/ -- a venv on thinky's own uv Python
+  #              would not start for chx (it links into thinky's home).
+  #              check_enhance.py runs one frame through all of it.
+  # `plum-refresh` (scripts/plum-refresh.sh, run as thinky) copies what is new
+  # in ~/Sync (reflinks, one way) and re-points the copied scripts from thinky's
+  # paths to these two folders (USER 2026-12-12: "/home/shared/plum").
+  systemd.tmpfiles.rules = lib.concatMap (dir: [
+    "d ${dir} 2770 thinky shared -"
+    "a+ ${dir} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
+  ]) [ shared "${shared}/plum" "${shared}/plum-work" ];
+  environment.systemPackages = [ plumRefresh ];
+
   # Its own build/package caches under /var/cache/dev/chx (thinky's are 0700).
   custom.impermanence.extraDevScratchUsers = [ "chx" ];
 
@@ -43,10 +86,13 @@ in
   # mount that root's restic backup of /home cannot read (2026-12-10).
   systemd.services.home-manager-chx.environment.GIO_USE_VFS = "local";
 
-  home-manager.users.chx = {
+  home-manager.users.chx = hm: {
     imports = [
       ../../home.nix
       inputs.noctalia-suite.homeManagerModules.suite
     ];
+    # The Plum Blossom guide (~/Sync/Plum_Blossom_hybrid_pipeline.md) names
+    # ~/Sync and ~/Sync/plum-blossom-act2: for chx that is the shared copy.
+    home.file."Sync".source = hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum";
   };
 }

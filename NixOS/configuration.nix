@@ -1161,6 +1161,7 @@ in
     glib                       # GLib core library
     jsonrpc-glib               # JSON-RPC library for GLib
     nodejs_24                  # Node.js JavaScript runtime
+    uv                         # Python packaging; uvx runs scripts in throwaway envs (Plum Blossom guide)
     nix-index                  # Nix package file index (nix-locate)
     nix-output-monitor         # Pretty nix build output (nom)
     devenv                     # Developer environment manager

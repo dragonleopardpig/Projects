@@ -740,6 +740,12 @@
         '';
       # chx: login user on M90aPro only, not an admin, shared desktop, none of
       # thinky's accounts (hosts/M90aPro/user-chx.nix, home-personal.nix).
+      # Boot menu: M90aPro Windows first + no countdown; bold GRUB menu font everywhere.
+      checks.x86_64-linux.boot-menu = import ./tests/boot-menu.nix {
+        inherit (nixpkgs) lib;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        configs = inputs.self.nixosConfigurations;
+      };
       checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -749,6 +755,18 @@
       checks.x86_64-linux.seed-desktop-user = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "seed-desktop-user-checked" { } ''
           bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
+          touch $out
+        '';
+      # Google Drive tray: live rclone progress (scripts/gdrive-sync.py) with a real throttled rclone job.
+      checks.x86_64-linux.gdrive-progress = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "gdrive-progress-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''
+          python3 ${./tests/test-gdrive-progress.py} ${./scripts/gdrive-sync.py}
+          touch $out
+        '';
+      # plum-refresh (scripts/plum-refresh.sh): ~/Sync -> /home/shared/plum, scripts re-pointed.
+      checks.x86_64-linux.plum-refresh = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "plum-refresh-checked" { } ''
+          bash ${./tests/test-plum-refresh.sh} ${./scripts/plum-refresh.sh}
           touch $out
         '';
       # VM rehearsal of the M90aPro ext4 -> btrfs migration tool.
@@ -786,9 +804,14 @@
           done
 
           # 2. Verify theme.txt fonts and minimal .pf2 font set (no unifont)
-          grep -q "DejaVu Sans Regular 24" "${themeDir}/theme.txt"
+          # menu font: DejaVu Sans Bold 28 (boldMenuFont; GRUB fonts are 1-bit)
+          grep -q "DejaVu Sans Bold 28" "${themeDir}/theme.txt"
+          if grep -q "DejaVu Sans Regular" "${themeDir}/theme.txt"; then
+            echo "theme.txt still names the thin DejaVu Sans Regular" >&2; exit 1
+          fi
           grep -q "Terminus Regular 18" "${themeDir}/theme.txt"
-          test -f "${themeDir}/dejavu_sans_24.pf2"
+          test -f "${themeDir}/dejavu_sans_bold_28.pf2"
+          test ! -e "${themeDir}/dejavu_sans_24.pf2"
           test -f "${themeDir}/terminus-18.pf2"
           test -z "$(find "${themeDir}" -maxdepth 1 -name 'unifont-*.pf2')"
 
