@@ -740,6 +740,12 @@
         '';
       # chx: login user on M90aPro only, not an admin, shared desktop, none of
       # thinky's accounts (hosts/M90aPro/user-chx.nix, home-personal.nix).
+      # Boot menu: M90aPro Windows first + no countdown; bold GRUB menu font everywhere.
+      checks.x86_64-linux.boot-menu = import ./tests/boot-menu.nix {
+        inherit (nixpkgs) lib;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        configs = inputs.self.nixosConfigurations;
+      };
       checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
@@ -786,9 +792,14 @@
           done
 
           # 2. Verify theme.txt fonts and minimal .pf2 font set (no unifont)
-          grep -q "DejaVu Sans Regular 24" "${themeDir}/theme.txt"
+          # menu font: DejaVu Sans Bold 28 (boldMenuFont; GRUB fonts are 1-bit)
+          grep -q "DejaVu Sans Bold 28" "${themeDir}/theme.txt"
+          if grep -q "DejaVu Sans Regular" "${themeDir}/theme.txt"; then
+            echo "theme.txt still names the thin DejaVu Sans Regular" >&2; exit 1
+          fi
           grep -q "Terminus Regular 18" "${themeDir}/theme.txt"
-          test -f "${themeDir}/dejavu_sans_24.pf2"
+          test -f "${themeDir}/dejavu_sans_bold_28.pf2"
+          test ! -e "${themeDir}/dejavu_sans_24.pf2"
           test -f "${themeDir}/terminus-18.pf2"
           test -z "$(find "${themeDir}" -maxdepth 1 -name 'unifont-*.pf2')"
 

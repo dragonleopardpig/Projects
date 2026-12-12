@@ -5,7 +5,9 @@
 #      instead of a single mode that firmware may omit and fall back from.
 #   2. Copy only the .pf2 fonts actually referenced by the active theme.txt,
 #      avoiding ~15 MiB of unused unifont rasterization at boot.
-#   3. Bundle all selected theme wallpapers into /boot/theme/backgrounds/ and
+#   3. Draw the menu in DejaVu Sans Bold (boldMenuFont): GRUB fonts are 1-bit,
+#      without anti-aliasing, so the theme's thin Regular face looks jagged.
+#   4. Bundle all selected theme wallpapers into /boot/theme/backgrounds/ and
 #      cycle /boot/theme/background.jpg once per boot via systemd, keeping
 #      grub.cfg static and compatible with FAT32 /boot and impermanence.
 { config, lib, pkgs, inputs, ... }:
@@ -27,7 +29,19 @@ let
     "2k" = [ "dejavu_sans_24.pf2" "terminus-18.pf2" ];
     "4k" = [ "dejavu_sans_32.pf2" "terminus-18.pf2" ];
   };
-  fontFiles = fontFilesMap.${assetType};
+  # GRUB draws text without anti-aliasing: grub-mkfont stores every glyph as a
+  # 1-bit bitmap, so thin curves show stair-steps at any resolution.  Bold
+  # strokes at half the row height (theme item_height 36/56/80) hide them
+  # (USER 2026-12-12: "text are not smooth stroke").
+  themeFontSize = { "1080p" = 16; "2k" = 24; "4k" = 32; }.${assetType};
+  menuFontSize = toString { "1080p" = 18; "2k" = 28; "4k" = 40; }.${assetType};
+  menuFontName = "DejaVu Sans Bold ${menuFontSize}";
+  menuFontFile = "dejavu_sans_bold_${menuFontSize}.pf2";
+
+  fontFiles =
+    if cfg.boldMenuFont
+    then lib.filter (f: !lib.hasPrefix "dejavu_sans_" f) fontFilesMap.${assetType}
+    else fontFilesMap.${assetType};
 
   pad2 = n: if n < 10 then "0${toString n}" else toString n;
 
@@ -54,7 +68,8 @@ let
   ) extraNames;
 
   grubThemePkg = pkgs.runCommand "grub2-theme-${cfg.screen}" {
-    nativeBuildInputs = lib.optional (cfg.extraWallpapers != { }) pkgs.imagemagick;
+    nativeBuildInputs = lib.optional (cfg.extraWallpapers != { }) pkgs.imagemagick
+      ++ lib.optional cfg.boldMenuFont pkgs.grub2;
   } ''
     mkdir -p "$out/backgrounds"
 
@@ -63,6 +78,18 @@ let
       "$out/theme.txt"
     ${lib.optionalString (!cfg.footer) ''
       sed -i ':again;$!N;$!b again; s/\+ image {[^}]*}//g' "$out/theme.txt"
+    ''}
+
+    ${lib.optionalString cfg.boldMenuFont ''
+      grub-mkfont -s ${menuFontSize} -o "$out/${menuFontFile}" \
+        ${pkgs.dejavu_fonts}/share/fonts/truetype/DejaVuSans-Bold.ttf
+      # theme.txt names fonts by the name stored in the .pf2
+      grep -q ${lib.escapeShellArg menuFontName} "$out/${menuFontFile}"
+      sed -i 's/"DejaVu Sans Regular ${toString themeFontSize}"/"${menuFontName}"/g' "$out/theme.txt"
+      if grep -n 'DejaVu Sans Regular' "$out/theme.txt"; then
+        echo "theme.txt still asks for a font that is not bundled" >&2
+        exit 1
+      fi
     ''}
 
     ${lib.concatMapStringsSep "\n" (font: ''
@@ -321,6 +348,16 @@ in
       type = lib.types.attrsOf lib.types.path;
       default = { };
       description = "Additional custom wallpapers keyed by short name, converted to baseline JPEGs.";
+    };
+
+    boldMenuFont = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Draw the menu entries and the countdown in DejaVu Sans Bold at half the
+        row height instead of the theme's thin DejaVu Sans Regular.  GRUB fonts
+        are 1-bit (no anti-aliasing), so thin curves look stair-stepped.
+      '';
     };
 
     gfxmodeEfi = lib.mkOption {
