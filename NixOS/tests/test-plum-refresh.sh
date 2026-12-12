@@ -20,6 +20,11 @@ SYNC = Path("/home/thinky/Sync")
 WORK = Path.home() / ".local/state/plum-work/s60"
 BASE = Path("/home/thinky/Sync/plum-blossom-act2")
 EOF
+cat > "$src/plum-blossom-act2/enhance_flow_act2.py" <<'EOF'
+LIVEPORTRAIT_ROOT = Path("/home/thinky/Projects/LivePortrait")
+MODELS_DIR = Path("/home/thinky/Projects/trident-video/offline_tests/models")
+  LD_LIBRARY_PATH=/run/opengl-driver/lib ~/Projects/LivePortrait/.venv/bin/python enhance_grove_60.py
+EOF
 cat > "$src/plum-blossom-act2/claude_58_parts/turn.py" <<'EOF'
 V = "/home/thinky/Sync/Tourists_preparing_meals_in_mountain-57-continuous-cut.mp4"
 RIFE_DIR = "/tmp/claude-1000/s/550155895280/scratchpad/dl_rife/rife-ncnn-vulkan-20221029-ubuntu/rife-v4.6"
@@ -50,7 +55,10 @@ grep -q "(raw clip $dst/x-raw.mp4)" "$s/runner.mjs" || fail "~/Sync in .mjs not 
 grep -q '/home/thinky/.local/share/google-flow-mcp' "$s/runner.mjs" || fail "per-user Flow install path must stay"
 grep -q '/home/thinky/Sync stays' "$s/notes.txt" || fail "non-script file rewritten"
 grep -q 'compiled /home/thinky/Sync' "$s/__pycache__/x.cpython-312.pyc" || fail "__pycache__ rewritten"
-echo "$out" | grep -q "3 script(s) pointed" || fail "expected 3 rewritten scripts"
+grep -qx "LIVEPORTRAIT_ROOT = Path(\"$work/LivePortrait\")" "$s/enhance_flow_act2.py" || fail "LivePortrait not rewritten"
+grep -qx "MODELS_DIR = Path(\"$work/models\")" "$s/enhance_flow_act2.py" || fail "trident-video models not rewritten"
+grep -q "$work/LivePortrait/.venv/bin/python enhance_grove_60.py" "$s/enhance_flow_act2.py" || fail "~/Projects/LivePortrait not rewritten"
+echo "$out" | grep -q "4 script(s) pointed" || fail "expected 4 rewritten scripts"
 
 # Shared-group permissions.
 [ -z "$(find "$dst" "$work" ! -group "$group")" ] || fail "items outside group $group"

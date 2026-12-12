@@ -62,7 +62,12 @@ in
   #              guide, plum-blossom-act2/ scripts); chx's ~/Sync points here
   #   plum-work  models and intermediate frames (CRUCIAL-SSD keeps them in
   #              ~/.local/state/plum-work), shared so either user can go on
-  #              with the other's cut
+  #              with the other's cut.  Installed 2026-12-12: models/ (LaMa,
+  #              Real-ESRGAN x4plus, CodeFormer), dl_rife/ (RIFE v4.6),
+  #              LivePortrait/ (face detector + .venv with CUDA torch) on a
+  #              uv Python in python/ -- a venv on thinky's own uv Python
+  #              would not start for chx (it links into thinky's home).
+  #              check_enhance.py runs one frame through all of it.
   # `plum-refresh` (scripts/plum-refresh.sh, run as thinky) copies what is new
   # in ~/Sync (reflinks, one way) and re-points the copied scripts from thinky's
   # paths to these two folders (USER 2026-12-12: "/home/shared/plum").

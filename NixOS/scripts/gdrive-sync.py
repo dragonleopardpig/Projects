@@ -51,6 +51,105 @@ def get_icon_path(name: str) -> str:
     return fallbacks.get(name, "gdrive")
 
 
+# --- Live sync progress (USER 2026-12-12: "no live progress percentage shown, I have
+# no idea it is working or stuck").  rclone runs with --stats 2s --stats-one-line;
+# every line like "INFO  :     3.988 MiB / 9 MiB, 44%, 3.988 MiB/s, ETA 1s" updates the
+# tray's hover title, its menu status line and a progress pie on the icon.
+STATS_INTERVAL = "2s"
+STATS_LOG_EVERY_S = 60  # the log keeps one stats line a minute (plus the last), not one per 2 s
+_SIZE = r"[\d.]+ ?[KMGTPE]?i?B"
+STATS_RE = re.compile(
+    rf"INFO\s*:\s+(?P<done>{_SIZE}) / (?P<total>{_SIZE}), (?P<pct>\d+%|-), "
+    rf"(?P<speed>{_SIZE}/s), ETA (?P<eta>\S+)"
+)
+PROGRESS_ICON_DIR = Path.home() / ".cache/gdrive-sync/icons"
+
+
+def parse_stats_line(line: str) -> dict | None:
+    """One rclone --stats-one-line line -> {done, total, percent (None if unknown), speed, eta}."""
+    m = STATS_RE.search(line)
+    if not m:
+        return None
+    pct = m["pct"]
+    return {
+        "done": m["done"],
+        "total": m["total"],
+        "percent": int(pct[:-1]) if pct.endswith("%") else None,
+        "speed": m["speed"],
+        "eta": m["eta"],
+    }
+
+
+def progress_known(p: dict | None) -> bool:
+    """False while rclone is still comparing files (nothing queued yet: "0 B / 0 B, -")."""
+    return bool(p) and p["percent"] is not None and not p["total"].startswith("0 ")
+
+
+def format_progress(p: dict | None) -> str:
+    if not progress_known(p):
+        return "checking files…"
+    eta = f" · ETA {p['eta']}" if p["eta"] not in ("-", "0s") else ""
+    return f"{p['percent']}% · {p['done']} of {p['total']} · {p['speed']}{eta}"
+
+
+def progress_summary(entries: list[tuple[str, dict | None]]) -> str:
+    """Hover/menu text for the folders being synced: [(folder name, last stats or None)]."""
+    if not entries:
+        return ""
+    if len(entries) == 1:
+        name, p = entries[0]
+        return f"Syncing {name}: {format_progress(p)}"
+    parts = ", ".join(
+        f"{name} {p['percent']}%" if progress_known(p) else f"{name} checking…" for name, p in entries
+    )
+    return f"Syncing {len(entries)} folders: {parts}"
+
+
+def progress_icon_step(entries: list[tuple[str, dict | None]]) -> int | None:
+    """Mean percent of the folders with known progress, in 5 % steps; None = none known yet."""
+    known = [p["percent"] for _, p in entries if progress_known(p)]
+    if not known:
+        return None
+    return min(100, int(round(sum(known) / len(known) / 5.0)) * 5)
+
+
+def progress_icon_svg(step: int) -> str:
+    """The Drive logo with a pie badge filled to `step` percent (the syncing icon's badge spot)."""
+    import math
+
+    cx, cy, r = 48, 48, 13
+    if step >= 100:
+        wedge = f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#1A73E8" />'
+    elif step <= 0:
+        wedge = ""
+    else:
+        a = 2 * math.pi * step / 100.0
+        x, y = cx + r * math.sin(a), cy - r * math.cos(a)
+        large = 1 if step > 50 else 0
+        wedge = (f'<path fill="#1A73E8" d="M {cx} {cy} L {cx} {cy - r} '
+                 f'A {r} {r} 0 {large} 1 {x:.2f} {y:.2f} Z" />')
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <path fill="#FFC107" d="M 22 4 L 42 4 L 62 39 L 42 39 Z" />
+  <path fill="#4285F4" d="M 22 4 L 2 39 L 12 56 L 32 21 Z" />
+  <path fill="#0F9D58" d="M 23 41 L 13 58 L 52 58 L 62 41 Z" />
+  <!-- progress pie: {step} % -->
+  <circle cx="{cx}" cy="{cy}" r="15" fill="#FFFFFF" stroke="#1A73E8" stroke-width="2" />
+  {wedge}
+</svg>
+"""
+
+
+def progress_icon_path(step: int) -> str:
+    """Write (once) and return the progress icon for a 5 % step."""
+    PROGRESS_ICON_DIR.mkdir(parents=True, exist_ok=True)
+    path = PROGRESS_ICON_DIR / f"gdrive-progress-{step:03d}.svg"
+    if not path.exists():
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(progress_icon_svg(step), encoding="utf-8")
+        tmp.replace(path)
+    return str(path)
+
+
 def send_notification(title: str, message: str, icon: str = None, urgency: str = "normal"):
     notify_send = shutil.which("notify-send")
     if notify_send:
@@ -359,7 +458,8 @@ class RcloneOps:
             return False
 
     @classmethod
-    def sync_folder(cls, folder: dict) -> tuple[bool, str]:
+    def sync_folder(cls, folder: dict, on_progress=None) -> tuple[bool, str]:
+        """Run the folder's rclone job; on_progress(stats dict) is called every STATS_INTERVAL."""
         rclone = cls.rclone_bin()
         local_path = folder["local_path"]
         remote_path = folder["remote_path"]
@@ -403,14 +503,15 @@ class RcloneOps:
         is_first_sync = folder.get("last_sync") in ("Never", None, "", "null")
         needs_resync = resync or is_first_sync
 
+        stats = ["--stats", STATS_INTERVAL, "--stats-one-line"]
         if mode == "bisync":
-            cmd = [rclone, "bisync", local_path, remote_path, "--max-lock", "15m", "--verbose"]
+            cmd = [rclone, "bisync", local_path, remote_path, "--max-lock", "15m", "--verbose", *stats]
             if needs_resync:
                 cmd.append("--resync")
         elif mode == "sync_up":
-            cmd = [rclone, "sync", local_path, remote_path, "--verbose"]
+            cmd = [rclone, "sync", local_path, remote_path, "--verbose", *stats]
         elif mode == "sync_down":
-            cmd = [rclone, "sync", remote_path, local_path, "--verbose"]
+            cmd = [rclone, "sync", remote_path, local_path, "--verbose", *stats]
         else:
             return False, f"Unknown sync mode: {mode}"
 
@@ -431,9 +532,22 @@ class RcloneOps:
                 bufsize=1,
             )
 
+            last_stats_logged = [0.0]
+
             def pump(stream, sink):
                 try:
                     for line in iter(stream.readline, ""):
+                        stats = parse_stats_line(line)
+                        if stats is not None:
+                            if on_progress is not None:
+                                try:
+                                    on_progress(stats)
+                                except Exception:
+                                    pass
+                            now = time.monotonic()
+                            if now - last_stats_logged[0] < STATS_LOG_EVERY_S and stats["percent"] != 100:
+                                continue
+                            last_stats_logged[0] = now
                         sink.append(line)
                         with open(LOG_FILE, "a", encoding="utf-8") as f:
                             f.write(line)
@@ -1442,6 +1556,9 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
 
             self.settings_window = None
             self.syncing_folders = set()
+            self.progress = {}  # folder id -> (folder name, last rclone stats or None)
+            self.shown_title = "Google Drive"
+            self.shown_step = None
             self.menu = Gtk.Menu()
             self.build_menu()
             self.indicator.set_menu(self.menu)
@@ -1550,7 +1667,7 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
             # --- Sync Status & Actions ---
             status_text = "✔ All folders synchronized"
             if self.syncing_folders:
-                status_text = f"⏳ Syncing ({len(self.syncing_folders)} in progress)..."
+                status_text = "⏳ " + (self.progress_text() or f"Syncing ({len(self.syncing_folders)} in progress)...")
             elif config_mgr.data.get("paused", False):
                 status_text = "⏸ Auto-sync paused"
 
@@ -1650,6 +1767,32 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
         def update_menu(self):
             GLib.idle_add(self.build_menu)
 
+        def progress_text(self) -> str:
+            return progress_summary([self.progress[f] for f in sorted(self.syncing_folders) if f in self.progress])
+
+        def show_progress(self):
+            """Hover title, menu status line and icon pie from the latest rclone stats (GTK thread)."""
+            if not self.syncing_folders:
+                return False
+            text = self.progress_text()
+            title = f"Google Drive - {text}" if text else "Google Drive"
+            if title != self.shown_title:
+                self.indicator.set_title(title)
+                self.shown_title = title
+                item = getattr(self, "status_item", None)
+                if item is not None and text:
+                    item.set_label("⏳ " + text)
+            step = progress_icon_step([self.progress[f] for f in self.syncing_folders if f in self.progress])
+            if step != self.shown_step:
+                self.shown_step = step
+                if step is None:
+                    self.set_tray_icon("gdrive-syncing")
+                else:
+                    path = progress_icon_path(step)
+                    self.indicator.set_icon_theme_path(os.path.dirname(path))
+                    self.indicator.set_icon_full(path, f"Google Drive - syncing {step}%")
+            return False
+
         def toggle_pause(self, _item):
             paused = not config_mgr.data.get("paused", False)
             config_mgr.data["paused"] = paused
@@ -1675,15 +1818,24 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
                 folder["resync_needed"] = True
 
             config_mgr.update_folder_status(f_id, "syncing")
+            name = Path(folder["local_path"]).name
+            self.progress[f_id] = (name, None)
+            self.shown_step = None
             GLib.idle_add(self.set_tray_icon, "gdrive-syncing")
+            GLib.idle_add(self.show_progress)
             self.update_menu()
             if config_mgr.data.get("notify_on_sync", False):
                 send_notification("Google Drive Sync", f"Syncing {Path(folder['local_path']).name}…")
 
+            def on_progress(stats: dict):
+                self.progress[f_id] = (name, stats)
+                GLib.idle_add(self.show_progress)
+
             def worker():
-                success, msg = RcloneOps.sync_folder(folder)
+                success, msg = RcloneOps.sync_folder(folder, on_progress=on_progress)
                 now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 self.syncing_folders.discard(f_id)
+                self.progress.pop(f_id, None)
 
                 if "already in progress" in msg:
                     config_mgr.update_folder_status(f_id, "syncing")
@@ -1704,6 +1856,10 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
 
         def _on_sync_finished(self):
             if not self.syncing_folders:
+                self.shown_step = None
+                if self.shown_title != "Google Drive":
+                    self.indicator.set_title("Google Drive")
+                    self.shown_title = "Google Drive"
                 any_error = any(f.get("status") == "error" for f in config_mgr.get_folders())
                 paused = config_mgr.data.get("paused", False)
                 if any_error:
@@ -1785,9 +1941,17 @@ def main():
     elif args.command == "sync-all":
         folders = [f for f in config_mgr.get_folders() if f.get("enabled", True)]
         all_ok = True
+        live = sys.stdout.isatty()
         for f in folders:
             print(f"Syncing {f['local_path']} ...")
-            ok, msg = RcloneOps.sync_folder(f)
+            name = Path(f["local_path"]).name
+
+            def show(stats: dict, name=name):
+                print(f"\r\033[K  {name}: {format_progress(stats)}", end="", flush=True)
+
+            ok, msg = RcloneOps.sync_folder(f, on_progress=show if live else None)
+            if live:
+                print("\r\033[K", end="")
             print(f" -> {'OK' if ok else 'ERROR'}: {msg}")
             if not ok:
                 all_ok = False

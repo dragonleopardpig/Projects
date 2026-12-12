@@ -757,6 +757,12 @@
           bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
           touch $out
         '';
+      # Google Drive tray: live rclone progress (scripts/gdrive-sync.py) with a real throttled rclone job.
+      checks.x86_64-linux.gdrive-progress = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "gdrive-progress-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''
+          python3 ${./tests/test-gdrive-progress.py} ${./scripts/gdrive-sync.py}
+          touch $out
+        '';
       # plum-refresh (scripts/plum-refresh.sh): ~/Sync -> /home/shared/plum, scripts re-pointed.
       checks.x86_64-linux.plum-refresh = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "plum-refresh-checked" { } ''

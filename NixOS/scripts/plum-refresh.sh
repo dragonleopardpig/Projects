@@ -13,6 +13,9 @@
 #   /home/thinky/Sync, ~/Sync                 -> /home/shared/plum
 #   ~/.local/state/plum-work, and CRUCIAL-SSD's
 #   /tmp/claude-*/s/*/scratchpad (models, frames) -> /home/shared/plum-work
+#   ~/Projects/LivePortrait (face detector + venv) -> /home/shared/plum-work/LivePortrait
+#   ~/Projects/trident-video/offline_tests/models  -> /home/shared/plum-work/models
+#     (Real-ESRGAN x4plus and CodeFormer: public weights, installed once here)
 # Only *.py, *.mjs and *.sh files are rewritten; running it again is safe.
 #
 # Env (for tests): PLUM_SRC PLUM_DST PLUM_WORK PLUM_GROUP PLUM_FROM_HOME,
@@ -51,9 +54,12 @@ find "$dst" -user "$me" \( -name '.syncthing.*.tmp' -o -name '~syncthing~*.tmp' 
 rewrote=0
 scripts=$dst/plum-blossom-act2
 if [ -d "$scripts" ]; then
-  pattern="${from_home}/Sync|~/Sync|Path\.home\(\) / \"\.local/state/plum-work|${from_home}/\.local/state/plum-work|~/\.local/state/plum-work|/tmp/claude-[0-9]+/s/[0-9]+/scratchpad"
+  pattern="${from_home}/Projects/LivePortrait|~/Projects/LivePortrait|${from_home}/Projects/trident-video/offline_tests/models|${from_home}/Sync|~/Sync|Path\.home\(\) / \"\.local/state/plum-work|${from_home}/\.local/state/plum-work|~/\.local/state/plum-work|/tmp/claude-[0-9]+/s/[0-9]+/scratchpad"
   sed_args=(
     -e "s#/tmp/claude-[0-9]*/s/[0-9]*/scratchpad#${work}#g"
+    -e "s#${from_home}/Projects/LivePortrait#${work}/LivePortrait#g"
+    -e "s#~/Projects/LivePortrait#${work}/LivePortrait#g"
+    -e "s#${from_home}/Projects/trident-video/offline_tests/models#${work}/models#g"
     -e "s#${from_home}/Sync#${dst}#g"
     -e "s#~/Sync#${dst}#g"
     -e "s#Path\.home() / \"\.local/state/plum-work\([^\"]*\)\"#Path(\"${work}\1\")#g"
