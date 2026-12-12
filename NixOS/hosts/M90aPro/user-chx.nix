@@ -21,10 +21,16 @@
 # Syncthing's CRUCIALDATA folder now syncs /mnt/backup/archive/CRUCIALDATA.
 # Modes before: ~/.local/state/linux-data-modes-2026-12-10.txt.
 # WIN-BACKUP (vfat) left mountable by chx: the user's choice.
-{ config, lib, inputs, ... }:
+{ config, lib, pkgs, inputs, ... }:
 let
   imp = config.custom.impermanence;
   shared = "/home/shared";
+  # thinky's ~/Sync -> /home/shared/plum, scripts pointed at the shared folders.
+  plumRefresh = pkgs.writeShellApplication {
+    name = "plum-refresh";
+    runtimeInputs = with pkgs; [ coreutils findutils gnugrep gnused ];
+    text = lib.removePrefix "#!/usr/bin/env bash\n" (builtins.readFile ../../scripts/plum-refresh.sh);
+  };
 in
 {
   users.users.chx = {
@@ -51,12 +57,20 @@ in
   # Folders both users work in (USER 2026-12-11).  setgid keeps the group on
   # everything created inside, and the default ACL gives the group read/write
   # whatever the umask (files copied in with mode 644 come in group read-only:
-  # chmod g+w them).  thinky's own ~/Sync stays private; the Plum Blossom
-  # files were copied in (reflinked) on 2026-12-11.
+  # chmod g+w them).  thinky's own ~/Sync stays private.
+  #   plum       the Plum Blossom files, laid out as thinky's ~/Sync (cuts,
+  #              guide, plum-blossom-act2/ scripts); chx's ~/Sync points here
+  #   plum-work  models and intermediate frames (CRUCIAL-SSD keeps them in
+  #              ~/.local/state/plum-work), shared so either user can go on
+  #              with the other's cut
+  # `plum-refresh` (scripts/plum-refresh.sh, run as thinky) copies what is new
+  # in ~/Sync (reflinks, one way) and re-points the copied scripts from thinky's
+  # paths to these two folders (USER 2026-12-12: "/home/shared/plum").
   systemd.tmpfiles.rules = lib.concatMap (dir: [
     "d ${dir} 2770 thinky shared -"
     "a+ ${dir} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
-  ]) [ shared "${shared}/plum" "${shared}/plum-blossom-act2" ];
+  ]) [ shared "${shared}/plum" "${shared}/plum-work" ];
+  environment.systemPackages = [ plumRefresh ];
 
   # Its own build/package caches under /var/cache/dev/chx (thinky's are 0700).
   custom.impermanence.extraDevScratchUsers = [ "chx" ];
@@ -73,9 +87,7 @@ in
       inputs.noctalia-suite.homeManagerModules.suite
     ];
     # The Plum Blossom guide (~/Sync/Plum_Blossom_hybrid_pipeline.md) names
-    # ~/Sync and ~/Projects/plum-blossom-act2: for chx both are the shared copies.
+    # ~/Sync and ~/Sync/plum-blossom-act2: for chx that is the shared copy.
     home.file."Sync".source = hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum";
-    home.file."Projects/plum-blossom-act2".source =
-      hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum-blossom-act2";
   };
 }

@@ -757,6 +757,12 @@
           bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
           touch $out
         '';
+      # plum-refresh (scripts/plum-refresh.sh): ~/Sync -> /home/shared/plum, scripts re-pointed.
+      checks.x86_64-linux.plum-refresh = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "plum-refresh-checked" { } ''
+          bash ${./tests/test-plum-refresh.sh} ${./scripts/plum-refresh.sh}
+          touch $out
+        '';
       # VM rehearsal of the M90aPro ext4 -> btrfs migration tool.
       checks.x86_64-linux.m90-migration = import ./tests/m90-migration.nix {
         inherit inputs;

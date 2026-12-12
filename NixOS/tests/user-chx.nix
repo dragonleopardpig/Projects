@@ -36,6 +36,8 @@ let
     chxActivationEnv = m90.systemd.services.home-manager-chx.environment;
     sharedGroup = m90.users.groups.shared or null;
     hostsWithSharedGroup = lib.attrNames (lib.filterAttrs (_: c: c.config.users.groups ? shared) configs);
+    plumRefreshOnHosts = lib.attrNames (lib.filterAttrs (_: c:
+      lib.any (p: lib.getName p == "plum-refresh") c.config.environment.systemPackages) configs);
     uvOnHosts = lib.mapAttrs (_: c: lib.any (p: lib.getName p == "uv") c.config.environment.systemPackages) configs;
   };
 in

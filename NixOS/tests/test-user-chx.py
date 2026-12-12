@@ -81,13 +81,17 @@ group = facts["sharedGroup"]
 check(group is not None and group["gid"] == 1500, f"shared group {group}")
 check(group is not None and sorted(group["members"]) == ["chx", "thinky"], "shared group members")
 check(facts["hostsWithSharedGroup"] == ["M90aPro"], f"shared group on {facts['hostsWithSharedGroup']}")
-for d in ["/home/shared", "/home/shared/plum", "/home/shared/plum-blossom-act2"]:
+for d in ["/home/shared", "/home/shared/plum", "/home/shared/plum-work"]:
     check(f"d {d} 2770 thinky shared -" in facts["tmpfiles"], f"no setgid folder {d}")
     check(f"a+ {d} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
           in facts["tmpfiles"], f"no group default ACL on {d}")
-for f in ["Sync", "Projects/plum-blossom-act2"]:
-    check(f in hm_chx["files"], f"chx lacks the guide path ~/{f}")
-    check(f not in hm_thinky["files"], f"thinky's ~/{f} is managed (it must stay thinky's own)")
+check("Sync" in hm_chx["files"], "chx lacks the guide path ~/Sync")
+check("Sync" not in hm_thinky["files"], "thinky's ~/Sync is managed (it must stay thinky's own)")
+# The scripts moved into the shared ~/Sync copy (plum/plum-blossom-act2): no old link or folder.
+check("Projects/plum-blossom-act2" not in hm_chx["files"], "chx still links ~/Projects/plum-blossom-act2")
+check(not any("plum-blossom-act2" in r for r in facts["tmpfiles"]), "tmpfiles still create /home/shared/plum-blossom-act2")
+# plum-refresh: M90aPro only (it serves the shared folder).
+check(facts["plumRefreshOnHosts"] == ["M90aPro"], f"plum-refresh on {facts['plumRefreshOnHosts']}")
 
 # uv for every user on every host (the guide's uvx).
 check(all(facts["uvOnHosts"].values()), f"uv missing on {[h for h, v in facts['uvOnHosts'].items() if not v]}")
