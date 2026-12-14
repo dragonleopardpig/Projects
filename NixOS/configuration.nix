@@ -12,6 +12,19 @@ let
   };
   sioyekKeyboardApply = pkgs.callPackage ./packages/sioyek-keyboard-lights.nix {};
 
+  # The desktop files launch these commands by name. Pin the backend for
+  # both launchers and terminal use without changing other Electron apps.
+  waylandEditor = package: pkgs.symlinkJoin {
+    name = "${package.name}-wayland";
+    paths = [ package ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      wrapProgram "$out/bin/${package.pname}" \
+        --add-flags "--ozone-platform=wayland --enable-wayland-ime"
+    '';
+    inherit (package) meta;
+  };
+
   # djvu2pdf: DjVu -> searchable PDF. Its own repo now; ddjvu drops the hidden
   # text layer, so the OCR pass is what makes the output searchable at all.
   # Still useful alongside native DjVu: this gives a clean text layer, where the
@@ -571,11 +584,12 @@ in
       "x-scheme-handler/ftp" = [ "google-chrome.desktop" ];
       "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
       "x-scheme-handler/codex" = [ "chatgpt.desktop" ];
-      "text/plain" = [ "lapce.desktop" ];
-      "text/markdown" = [ "lapce.desktop" ];
-      "text/x-log" = [ "lapce.desktop" ];
+      "text/plain" = [ "org.x.editor.desktop" ];
+      "text/markdown" = [ "org.x.editor.desktop" ];
+      "text/x-log" = [ "org.x.editor.desktop" ];
     };
     addedAssociations = {
+      "text/markdown" = [ "marktext.desktop" "Zettlr.desktop" ];
       # nomacs's entry does not list SVG itself.
       "image/svg+xml" = [ "org.nomacs.ImageLounge.desktop" ];
       "x-scheme-handler/claude" = [ "com.anthropic.Claude.desktop" ];
@@ -1023,6 +1037,9 @@ in
       meshio                   # Mesh format conversion helpers
     ]))
     # ── Emacs & Editor Ecosystem ──
+    xed-editor                 # Default text editor
+    (waylandEditor marktext)
+    (waylandEditor zettlr)
     ((emacsPackagesFor emacs-pgtk).emacsWithPackages (
       epkgs: with epkgs; [
         vterm                  # Terminal emulator inside Emacs
@@ -1166,7 +1183,6 @@ in
     nix-output-monitor         # Pretty nix build output (nom)
     devenv                     # Developer environment manager
     repomix                    # Repository content mixer for LLM context
-    lapce                      # Lightning-fast Rust-based code editor
     xvfb-run                   # Run a GUI/render command on a throwaway X display. `Xvfb` itself
                                # already comes in transitively via xorg-server, but only the
                                # wrapper allocates a free display AND tears it down: a leftover
@@ -1299,8 +1315,8 @@ in
   };
 
   # Set the default editor
-  environment.variables.EDITOR = "lapce";
-  environment.variables.VISUAL = "lapce";
+  environment.variables.EDITOR = "xed";
+  environment.variables.VISUAL = "xed";
   environment.variables.MINDER_FORMULA_OCR = "/run/current-system/sw/bin/formulaocr-offline";
   environment.variables.MINDER_POTRACE = lib.getExe' pkgs.potrace "potrace";
 

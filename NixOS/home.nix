@@ -29,35 +29,11 @@ let
   emacsStudyPython = pkgs.python3.withPackages (ps: with ps; [
     pymupdf markdown-it-py mdit-py-plugins pygments pillow
   ]);
-
-  # Precompiled Tree-sitter grammars and syntax highlighting queries for Lapce.
-  # Lapce 0.4.6 attempts to download grammars from GitHub releases matching its version (v0.4.6),
-  # but tree-sitter-grammars releases only exist up to v0.4.5+1f9f9dd, causing syntax highlighting
-  # to fail silently without grammars.
-  lapceTreeSitter = let
-    grammarsTar = pkgs.fetchurl {
-      url = "https://github.com/lapce/tree-sitter-grammars/releases/download/v0.4.5%2B1f9f9dd/grammars-linux-x86_64.tar.zst";
-      sha256 = "sha256-5KIcQ4AeU7IMCAUy2dISJ+ET8+UlucxyrgOtHnFbyVU=";
-    };
-    queriesTar = pkgs.fetchurl {
-      url = "https://github.com/lapce/tree-sitter-grammars/releases/download/v0.4.5%2B1f9f9dd/queries.tar.zst";
-      sha256 = "sha256-zpNkEE/pG565tZYzMLOG12LPFATh10rDLAypmWVWaAY=";
-    };
-  in pkgs.runCommand "lapce-tree-sitter" {
-    nativeBuildInputs = [ pkgs.zstd ];
-  } ''
-    mkdir -p $out/grammars $out/queries
-    tar -I ${pkgs.zstd}/bin/zstd -xf ${grammarsTar} -C $out/grammars
-    tar -I ${pkgs.zstd}/bin/zstd -xf ${queriesTar} -C $out/queries
-  '';
-
-
 in
 {
   home.sessionVariables = {
     BROWSER = "google-chrome-stable";
-    EDITOR = "lapce";
-    VISUAL = "lapce";
+    inherit (osConfig.environment.variables) EDITOR VISUAL;
   };
   xdg.userDirs = {
     enable = true;
@@ -262,10 +238,6 @@ in
     };
     terminal = false;
   };
-
-  # Lapce Tree-sitter grammars and syntax highlighting queries
-  xdg.dataFile."lapce-stable/grammars".source = "${lapceTreeSitter}/grammars";
-  xdg.configFile."lapce-stable/queries".source = "${lapceTreeSitter}/queries";
 
   # GtkSourceView 5 language specifications for Emacs Lisp & Org Mode (GTK text editors)
   xdg.dataFile."gtksourceview-5/language-specs/emacs-lisp.lang".source = ./modules/strata/emacs-lisp.lang;
@@ -3737,8 +3709,6 @@ in
     gthumb
     pyprland
     pavucontrol
-    xed-editor
-    lapce
     gtk3
     gobject-introspection
     poppler-utils

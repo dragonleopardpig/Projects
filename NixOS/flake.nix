@@ -76,28 +76,6 @@
     let
       # Our patches and overrides on nixpkgs packages.
       patchOverlay = final: prev: {
-        # Lapce with:
-        # 1. Floem context menu bug fix (disappearing on mouse release)
-        # 2. Native Org mode (.org) language syntax definition
-        # 3. vulkan-loader and graphics driver wrapper in LD_LIBRARY_PATH
-        lapce = let
-          patched = prev.lapce.overrideAttrs (old: {
-            doCheck = false;
-            patches = (old.patches or []) ++ [ ./modules/lapce-org.patch ];
-            postPatch = (old.postPatch or "") + ''
-              ${prev.python3}/bin/python3 ${./modules/patch-floem.py} /build
-            '';
-          });
-        in prev.symlinkJoin {
-          name = "lapce-${prev.lapce.version}";
-          paths = [ patched ];
-          buildInputs = [ prev.makeWrapper ];
-          postBuild = ''
-            wrapProgram $out/bin/lapce \
-              --prefix LD_LIBRARY_PATH : "${prev.lib.makeLibraryPath [ prev.vulkan-loader prev.libGL prev.wayland prev.libxkbcommon ]}:/run/opengl-driver/lib"
-          '';
-          meta = prev.lapce.meta;
-        };
         # Minder fork with local image-to-LaTeX recognition and inline Pango
         # formula shapes.  The non-flake input keeps the exact source revision
         # in flake.lock while allowing the fork to retain its upstream build.
