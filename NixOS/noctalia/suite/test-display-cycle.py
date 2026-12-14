@@ -320,32 +320,75 @@ class DisplayCycleTests(unittest.TestCase):
         """IPC as the patched Umbriel reports it: every output carries "mirror";
         a mirroring TV is powered but not enabled (no desktop of its own)."""
         self.asus_external.update(name="DP-1", modes=self.asus_modes(), enabled=not mirroring,
-                                  mirror="eDP-1" if mirroring else None)
-        self.tianma_internal.update(enabled=True, mirror=None)
+                                  mirror="eDP-1" if mirroring else None, mirror_fit="contain")
+        self.tianma_internal.update(enabled=True, mirror=None, mirror_fit="contain")
         return [self.asus_external, self.tianma_internal]
 
     def test_native_mirroring_is_detected_from_ipc(self):
         self.assertTrue(cycle.native_mirroring_supported(self.native_outputs(False)))
         self.assertFalse(cycle.native_mirroring_supported([{"name": "eDP-1", "enabled": True}]))
+        # The first patched Umbriel (mirror, no mirror_fit) would crop the TV on the laptop.
+        self.assertFalse(cycle.native_mirroring_supported([{"name": "eDP-1", "enabled": True, "mirror": None}]))
         self.assertEqual(cycle.native_mirror_targets(self.native_outputs(True), "eDP-1"), ["DP-1"])
 
-    def test_native_duplicate_from_laptop_sets_mirror_on_every_section(self):
-        # USER 12-14 step: Laptop only, press F7 -> Duplicate, drawn by Umbriel itself.
+    def test_native_duplicate_from_laptop_makes_the_tv_main(self):
+        # USER 12-15 steps: Laptop only, press F7 -> Duplicate.  TV is main: the
+        # ASUS is the desktop (own bar, own zoom, highest mode); the laptop shows it.
         outputs = self.native_outputs(False)
         self.asus_external["enabled"] = False
         before = {self.ASUS: {"scale": 1.25, "position": [0, 0], "enabled": False},
-                  "DP-1": {"scale": 1.25, "position": [0, 0]}}
+                  "DP-1": {"scale": 1.25, "position": [0, 0]},
+                  "eDP-1": {"scale": 1.25}}
         action, sections, msg = cycle.calculate_next_state(outputs, lid_closed=False, existing_sections=before,
                                                            native=True)
         self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
         for key in (self.ASUS, "DP-1"):
-            self.assertEqual(sections[key]["mirror"], "eDP-1")
-            self.assertEqual(sections[key]["mode"], "3840x2160@60")
-            self.assertEqual(sections[key]["scale"], 1.25)  # Umbriel picks the mirror's scale; Extend gets 1.25 back
+            self.assertNotIn("mirror", sections[key])
             self.assertNotIn("enabled", sections[key])
-        self.assertEqual(sections[self.TIANMA]["position"], [0, 0])
-        text = cycle.render_outputs_toml(sections)
-        self.assertIn('mirror = "eDP-1"', text)
+            self.assertEqual(sections[key]["mode"], "3840x2160@60")
+            self.assertEqual(sections[key]["scale"], 1.25)  # the user's own TV zoom
+        for key in (self.TIANMA, "eDP-1"):
+            self.assertEqual(sections[key]["mirror"], "DP-1")
+            self.assertNotIn("enabled", sections[key])
+        self.assertIn('mirror = "DP-1"', cycle.render_outputs_toml(sections))
+        # Only the TV's mode is saved: a zoom changed while duplicating is kept.
+        saved = cycle.duplicate_saved_settings([self.asus_external], outputs, before, sections, fields=("mode",))
+        self.assertEqual(saved[self.ASUS], {"output": "DP-1", "mode": None})
+        restored = cycle.restore_saved_settings({self.ASUS: {"mode": "3840x2160@60", "scale": 1.5}}, saved)
+        self.assertEqual(restored[self.ASUS], {"scale": 1.5})
+
+    def tv_main_outputs(self):
+        """IPC in TV-main Duplicate: the laptop mirrors the ASUS."""
+        outputs = self.native_outputs(False)
+        self.tianma_internal.update(enabled=False, mirror="DP-1")
+        return outputs
+
+    def test_tv_main_duplicate_reads_as_duplicate_then_goes_to_extend(self):
+        sections_in = {self.TIANMA: {"scale": 1.25, "mirror": "DP-1", "enabled": False},
+                       self.ASUS: {"scale": 1.25, "mode": "3840x2160@60"}}
+        action, sections, msg = cycle.calculate_next_state(self.tv_main_outputs(), lid_closed=False,
+                                                           existing_sections=sections_in, native=True)
+        self.assertEqual((action, msg), ("apply", "Extend displays"))
+        self.assertNotIn("mirror", sections[self.TIANMA])
+        self.assertNotIn("enabled", sections[self.TIANMA])
+
+    def test_tv_main_duplicate_relayout_keeps_it_and_lid_goes_external(self):
+        action, _, _ = cycle.calculate_next_state(self.tv_main_outputs(), lid_closed=False,
+                                                  existing_sections={}, requested_mode="relayout", native=True)
+        self.assertEqual(action, "none")
+        action, sections, msg = cycle.calculate_next_state(
+            self.tv_main_outputs(), lid_closed=True, existing_sections={self.TIANMA: {"mirror": "DP-1"}},
+            requested_mode="relayout", native=True)
+        self.assertEqual(action, "apply")
+        self.assertIn("Laptop lid is closed", msg)
+        self.assertNotIn("mirror", sections[self.TIANMA])
+        self.assertIs(sections[self.TIANMA].get("enabled"), False)
+
+    def test_tv_main_watcher_stops_when_the_tv_goes(self):
+        outputs = self.tv_main_outputs()
+        self.assertFalse(cycle.native_mirror_should_stop(outputs, "DP-1", "eDP-1"))
+        self.assertTrue(cycle.native_mirror_should_stop([self.tianma_internal], "DP-1", "eDP-1"))  # unplugged
+        self.assertEqual(cycle.mirror_section_keys(outputs, {}), {"DP-1": {"eDP-1": [self.TIANMA]}})
 
     def test_native_duplicate_reads_as_duplicate_then_goes_to_extend(self):
         # Umbriel lists the mirroring TV as not enabled; it is still on, and the

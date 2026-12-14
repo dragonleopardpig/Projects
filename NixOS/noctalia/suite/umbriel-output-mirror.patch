@@ -2,47 +2,78 @@ Native output mirroring for Umbriel (F7 Duplicate, USER 12-14).
 
 [output.<name>] mirror = "<connector or name>" shows that output's picture on
 this one instead of a desktop of its own: drawn by Umbriel at this screen's
-own resolution, scaled to cover it (largest centred region of the source with
-this screen's shape), the source's pointer drawn on top.  Clients on the
+own resolution, fitted by mirror_fit = "contain" (default: all of it, centred,
+black bars where the shapes differ) or "cover" (filled, two edges cut), the
+source's pointer drawn on top.  Clients on the
 source render for the sharper screen.  `mirror` outranks `enabled`; with the
 source gone or off the screen shows a desktop of its own.  Output-management
-clients leave a mirror alone.  `umbriel outputs --json` carries "mirror".
+clients leave a mirror alone.  `umbriel outputs --json` carries "mirror" and "mirror_fit".
 Written against pinned b95c1ae plus the patches listed before it.
 
+diff --git a/src/config/change.cpp b/src/config/change.cpp
+index a29b6719..61340a82 100644
+--- a/src/config/change.cpp
++++ b/src/config/change.cpp
+@@ -43,6 +43,8 @@ namespace umbriel {
+       const OutputRule& lhs = before != nullptr ? *before : defaults;
+       const OutputRule& rhs = after != nullptr ? *after : defaults;
+       return lhs.enabled == rhs.enabled
++          && lhs.mirror == rhs.mirror
++          && lhs.mirrorFit == rhs.mirrorFit
+           && lhs.mode == rhs.mode
+           && lhs.position == rhs.position
+           && lhs.scale == rhs.scale
 diff --git a/src/config/config.h b/src/config/config.h
-index 94a75f50..bb11af56 100644
+index 94a75f50..569a8305 100644
 --- a/src/config/config.h
 +++ b/src/config/config.h
-@@ -317,6 +317,15 @@ namespace umbriel {
+@@ -34,6 +34,10 @@ namespace umbriel {
+ 
+   enum class TitleBarMode : uint8_t { On, Negotiated, Forced, Off };
+ 
++  // How a mirror fits its source when the two shapes differ: all of it, with
++  // bars on two sides (contain), or filling the screen with two edges cut (cover).
++  enum class MirrorFit : uint8_t { Contain, Cover };
++
+   enum class ModifierKey {
+     Super,
+     Alt,
+@@ -317,6 +321,17 @@ namespace umbriel {
      // False powers the monitor off, removes it from the layout, and hides its
      // workspaces from the desktop. Content is preserved while disabled.
      bool enabled = true;
 +    // Duplicate: show this output's picture of another output (connector or
 +    // descriptor) instead of a desktop of its own. The output stays powered
 +    // but leaves the layout -- no workspaces, layer surfaces or pointer entry --
-+    // and shows the source's largest centred region of its own shape, drawn at
-+    // its own resolution. Layout struts on the source keep windows inside that
-+    // region when the shapes differ. It outranks `enabled`, so a display tool
++    // and shows the source drawn at its own resolution, fitted by `mirror_fit`:
++    // all of it centred with bars (contain, the default), or its largest centred
++    // region of this screen's shape (cover; layout struts on the source can keep
++    // windows inside that region). It outranks `enabled`, so a display tool
 +    // that records the desktop-less mirror as `enabled = false` does not end it;
 +    // while the source is gone or off, the screen shows a desktop of its own.
 +    std::optional<std::string> mirror;
++    MirrorFit mirrorFit = MirrorFit::Contain;
      std::optional<OutputMode> mode;
      std::optional<std::array<int, 2>> position;
      std::optional<double> scale;
 diff --git a/src/config/fields_output.cpp b/src/config/fields_output.cpp
-index 18860d2b..7226aeff 100644
+index 18860d2b..f934fb9f 100644
 --- a/src/config/fields_output.cpp
 +++ b/src/config/fields_output.cpp
-@@ -83,6 +83,7 @@ namespace umbriel {
+@@ -83,6 +83,11 @@ namespace umbriel {
        };
        static const registry::Fields<O> fields{
            boolean("enabled", &O::enabled),
 +          registry::text("mirror", &O::mirror),
++          registry::choice(
++              "mirror_fit", &O::mirrorFit,
++              {{.name = "contain", .value = MirrorFit::Contain}, {.name = "cover", .value = MirrorFit::Cover}}
++          ),
            boolean("focus_at_startup", &O::focusAtStartup),
            boolean("tearing", &O::allowTearing),
            boolean("direct_scanout", &O::directScanout),
 diff --git a/src/output/output.cpp b/src/output/output.cpp
-index e7d4f2c8..8e041ca2 100644
+index e7d4f2c8..f332cd30 100644
 --- a/src/output/output.cpp
 +++ b/src/output/output.cpp
 @@ -40,8 +40,10 @@ extern "C" {
@@ -172,7 +203,7 @@ index e7d4f2c8..8e041ca2 100644
      return true;
    }
  
-@@ -1348,8 +1378,119 @@ namespace umbriel {
+@@ -1348,8 +1378,130 @@ namespace umbriel {
      if (surface == nullptr || self == nullptr || self->m_output == nullptr) {
        return;
      }
@@ -181,6 +212,11 @@ index e7d4f2c8..8e041ca2 100644
 +    const double scale = self->clientScale();
 +    wlr_fractional_scale_v1_notify_scale(surface, scale);
 +    wlr_surface_set_preferred_buffer_scale(surface, static_cast<int32_t>(std::ceil(scale)));
++  }
++
++  MirrorFit Output::mirrorFit() const {
++    const OutputRule* rule = findOutputRule(config(), identity());
++    return rule != nullptr ? rule->mirrorFit : MirrorFit::Contain;
 +  }
 +
 +  bool Output::mirrorConfigured() const {
@@ -241,8 +277,9 @@ index e7d4f2c8..8e041ca2 100644
 +      wlr_scene_output_set_mirror_cursor(m_sceneOutput, nullptr, 0, 0);
 +      return;
 +    }
-+    // Cover: the largest centred region of the source with this output's
-+    // shape. Scales move in the 1/120 steps fractional-scale clients use. The
++    // Contain: all of the source, centred, bars on two sides. Cover: the
++    // largest centred region of the source with this output's shape.
++    // Scales move in the 1/120 steps fractional-scale clients use. The
 +    // source's exact logical size (pixels / scale) is used, not the layout's
 +    // whole-pixel box, which would zoom a step too far at scales like 1.5.
 +    int sourcePixelsWidth = 0;
@@ -253,8 +290,13 @@ index e7d4f2c8..8e041ca2 100644
 +        sourcePixelsWidth > 0 ? sourcePixelsWidth / sourceScale : static_cast<double>(source.width);
 +    const double sourceHeight =
 +        sourcePixelsHeight > 0 ? sourcePixelsHeight / sourceScale : static_cast<double>(source.height);
-+    double scale = std::max(static_cast<double>(width) / sourceWidth, static_cast<double>(height) / sourceHeight);
-+    scale = std::ceil(scale * 120.0 - 1e-6) / 120.0;
++    const bool cover = mirrorFit() == MirrorFit::Cover;
++    const double fitWidth = static_cast<double>(width) / sourceWidth;
++    const double fitHeight = static_cast<double>(height) / sourceHeight;
++    // Contain rounds down so all of the source fits; cover rounds up so it fills.
++    double scale = cover ? std::ceil(std::max(fitWidth, fitHeight) * 120.0 - 1e-6) / 120.0
++                         : std::floor(std::min(fitWidth, fitHeight) * 120.0 + 1e-6) / 120.0;
++    scale = std::max(scale, 1.0 / 120.0);
 +    if (std::abs(static_cast<double>(m_output->scale) - scale) > 1e-6) {
 +      wlr_output_state state{};
 +      wlr_output_state_init(&state);
@@ -294,7 +336,7 @@ index e7d4f2c8..8e041ca2 100644
    }
  
    Output::~Output() {
-@@ -1829,6 +1970,14 @@ namespace umbriel {
+@@ -1829,6 +1981,14 @@ namespace umbriel {
        return;
      }
      const OutputFrameScope frameScope(*m_server);
@@ -309,7 +351,7 @@ index e7d4f2c8..8e041ca2 100644
      if (m_frameRetryTimer != nullptr) {
        wl_event_source_timer_update(m_frameRetryTimer, 0);
      }
-@@ -2014,6 +2163,35 @@ namespace umbriel {
+@@ -2014,6 +2174,35 @@ namespace umbriel {
          // Reject the incomplete frame and resume native slide at the same progress.
          m_workspaceGroup->abandonReveal();
        }
@@ -346,10 +388,19 @@ index e7d4f2c8..8e041ca2 100644
          // Hardware gamma only (DRM). Nested Wayland has no gamma LUT; leave that alone.
          // Apply only when dirty: uploading the LUT every frame stalls the compositor.
 diff --git a/src/output/output.h b/src/output/output.h
-index 8f163cfe..c5cd09b2 100644
+index 8f163cfe..8500a408 100644
 --- a/src/output/output.h
 +++ b/src/output/output.h
-@@ -112,6 +112,23 @@ namespace umbriel {
+@@ -34,6 +34,8 @@ extern "C" {
+ 
+ namespace umbriel {
+ 
++  enum class MirrorFit : uint8_t; // config/config.h
++
+   enum class FormatTier : uint8_t;
+   enum class HdrMode;
+   enum class SdrTransfer;
+@@ -112,6 +114,25 @@ namespace umbriel {
      [[nodiscard]] bool dpmsOff() const { return m_dpmsOff; }
      [[nodiscard]] bool configuredEnabled() const;
      [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
@@ -357,6 +408,8 @@ index 8f163cfe..c5cd09b2 100644
 +    // A mirror is powered but outside the layout, so desktopEnabled() is false.
 +    [[nodiscard]] Output* mirrorSource() const { return m_mirrorSource; }
 +    [[nodiscard]] bool mirroring() const { return m_mirrorSource != nullptr; }
++    // How this output fits a source it mirrors (config `mirror_fit`).
++    [[nodiscard]] MirrorFit mirrorFit() const;
 +    // The configuration asks for a different source than the one shown (or the
 +    // source went away); applyOutputState() brings the two back in line.
 +    [[nodiscard]] bool mirrorStateStale() const;
@@ -373,7 +426,7 @@ index 8f163cfe..c5cd09b2 100644
      [[nodiscard]] HdrMode hdrMode() const;
      [[nodiscard]] bool hdrRequested() const;
      [[nodiscard]] bool hdrActive() const;
-@@ -234,6 +251,8 @@ namespace umbriel {
+@@ -234,6 +255,8 @@ namespace umbriel {
      [[nodiscard]] bool effectCapturePending(int captureLocks) const;
      void disarmEffectFrame();
      wlr_output_layout_output* addToLayout();
@@ -382,7 +435,7 @@ index 8f163cfe..c5cd09b2 100644
      void arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive);
      void updateOptimizedBlur(const wlr_box& fullArea);
      void updateHdrAvailability(bool activationRejected = false);
-@@ -267,6 +286,12 @@ namespace umbriel {
+@@ -267,6 +290,12 @@ namespace umbriel {
      std::optional<CursorPlaneState> m_syntheticPlaneCursor;
  #endif
      bool m_desktopEnabled = true;
@@ -396,7 +449,7 @@ index 8f163cfe..c5cd09b2 100644
      bool m_modeFallbackWarned = false;
      std::optional<FormatTier> m_vrrDroppedTier;
 diff --git a/src/server/ipc_commands.cpp b/src/server/ipc_commands.cpp
-index ccdb4116..6fae3cc9 100644
+index ccdb4116..4047850e 100644
 --- a/src/server/ipc_commands.cpp
 +++ b/src/server/ipc_commands.cpp
 @@ -941,7 +941,13 @@ namespace umbriel {
@@ -414,7 +467,7 @@ index ccdb4116..6fae3cc9 100644
        const wlr_box usable = desktopEnabled ? output->usableArea() : wlr_box{};
        const WorkspaceGroup* group = output->workspaceGroup();
        const Workspace* activeWorkspace = group != nullptr ? group->active() : nullptr;
-@@ -972,12 +978,15 @@ namespace umbriel {
+@@ -972,12 +978,16 @@ namespace umbriel {
            {"config_name", hasIdentity ? nlohmann::json(outputDescriptor(identity)) : nlohmann::json(nullptr)},
            {"physical_size", {{"width_mm", wlrOutput->phys_width}, {"height_mm", wlrOutput->phys_height}}},
            {"enabled", desktopEnabled},
@@ -422,6 +475,7 @@ index ccdb4116..6fae3cc9 100644
 +          {"powered", (desktopEnabled || output->mirroring()) && !output->dpmsOff()},
 +          // Duplicate: the output this one shows (OutputRule::mirror), or null.
 +          {"mirror", output->mirroring() ? nlohmann::json(output->mirrorSource()->wlr()->name) : nlohmann::json(nullptr)},
++          {"mirror_fit", output->mirrorFit() == MirrorFit::Cover ? "cover" : "contain"},
            {"focused", output.get() == preferred},
            {"active_workspace", activeWorkspace != nullptr ? activeWorkspace->id() : ""},
            {"position", {{"x", layoutBox.x}, {"y", layoutBox.y}}},

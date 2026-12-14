@@ -4,38 +4,33 @@
 F7 cycles Laptop only -> Duplicate -> Extend -> External only, as Win+P does.
 
 Native Duplicate (an Umbriel carrying umbriel-output-mirror.patch, seen as a
-"mirror" key in `umbriel outputs --json`): each external screen's section gets
-`mirror = "<laptop connector>"` and its highest mode.  Umbriel then draws the
-laptop's workspaces, windows and pointer straight into the TV's own pixels,
-scaled to cover the TV, with no recording in between.  The TV has no desktop
-of its own while it mirrors.  A small watcher unit per TV (`mirror-watch`,
-same unit names as below) puts things back if the TV is unplugged or the
-laptop screen goes off, since no F7 press will come then.
+"mirror_fit" key in `umbriel outputs --json`), TV is main (USER 12-15): the first
+external screen is the desktop -- its highest mode, the user's own zoom (its
+scale, changed in Displays as in Extend) and its own bar -- and the laptop's
+section gets `mirror = "<TV connector>"`.  Umbriel draws all of the TV's
+desktop on the laptop at the laptop's own pixels (contain: thin bars where the
+shapes differ, so nothing is cut off or stretched), the pointer included.  A small watcher unit per mirror (`mirror-watch`, same unit
+names as below) puts things back if the TV is unplugged or goes off: Umbriel
+itself gives the laptop its desktop back at once, so the screen never goes
+dark.  Leaving Duplicate restores only the TV's mode, never its zoom.
 
-Fallback for an Umbriel without that patch: Duplicate lays the screens out
-as Extend does and shows the laptop screen on every external screen through
-one wl-mirror window per external screen.  Each mirror runs as its own user
-unit (MIRROR_UNIT_PREFIX + connector) under `display-cycle mirror-run`, which
-stops it the moment either screen goes away: a mirror window left over after
-an unplug would land full-screen on the laptop panel, showing that panel on
-itself.  A window rule per external screen (MIRROR_RULES_FILE, an optional
-include of config.toml) puts each mirror on its screen without taking focus;
-wl-mirror's own --fullscreen-output is ignored by Umbriel, which full-screens
-a new window on the focused output.
-
-Duplicate is for showing the laptop on a TV or projector (USER 12-14): the
-laptop stays the real desktop, and the TV shows its workspace and contents
-filling the TV's own shape at the TV's highest resolution.  So while
-duplicating:
-  * each external runs its highest mode (a lower mode of the panel's shape
-    was tried first and left text blurry); with wl-mirror also at scale 1;
+Fallback for an Umbriel without that patch (laptop is main): Duplicate lays
+the screens out as Extend does and shows the laptop screen on every external
+screen through one wl-mirror window per external screen.  Each mirror runs as
+its own user unit (MIRROR_UNIT_PREFIX + connector) under `display-cycle
+mirror-run`, which stops it the moment either screen goes away: a mirror
+window left over after an unplug would land full-screen on the laptop panel,
+showing that panel on itself.  A window rule per external screen
+(MIRROR_RULES_FILE, an optional include of config.toml) puts each mirror on
+its screen without taking focus; wl-mirror's own --fullscreen-output is
+ignored by Umbriel, which full-screens a new window on the focused output.
+While duplicating that way:
+  * each external runs its highest mode at scale 1 (a lower mode of the
+    panel's shape was tried first and left text blurry);
   * the laptop's windows tile inside a centred rectangle of the TV's shape
     (global [layout.struts] in MIRROR_RULES_FILE; struts add to the bar's
-    own reserved space), e.g. 2560x1440 of the 2560x1600 panel for 16:9 --
-    which is also where full-screen 16:9 slides and video land;
-  * the TV shows only that rectangle (native: Umbriel's cover scaling;
-    wl-mirror: --region), so the TV is filled, with no bars and nothing
-    cropped from tiled windows.
+    own reserved space), e.g. 2560x1440 of the 2560x1600 panel for 16:9;
+  * wl-mirror copies only that rectangle (--region), so the TV is filled.
 The mode and scale each external had before are kept in
 $XDG_STATE_HOME/noctalia-display-cycle/duplicate-modes.json; they and the
 struts are put back when Duplicate ends (next F7, lid closed, unplug, or a
@@ -200,19 +195,30 @@ def apply_duplicate_modes(internal: dict, externals: list[dict], all_outputs: li
 
 
 def apply_native_duplicate(internal: dict, externals: list[dict], all_outputs: list[dict],
-                           sections: dict[str, dict]) -> None:
-    """Native Duplicate (USER 12-14): each external screen shows the laptop
-    (`mirror`) at its highest mode.  Its scale is left as it is: Umbriel picks
-    the mirror's own, and the screen's scale is back as soon as Extend is."""
-    for o in externals:
-        mode = highest_mode(o)
-        for key in output_section_keys(o, all_outputs, sections):
+                           sections: dict[str, dict]) -> dict[str, list[str]]:
+    """Native Duplicate, TV is main (USER 12-15): the first external screen
+    is the desktop, at its highest mode and the user's own zoom (its scale,
+    set in Displays as in Extend), with its own bar.  The laptop, and any
+    other external, shows all of it (`mirror`, Umbriel's default contain fit:
+    bars where the shapes differ).  Returns each mirror's sections."""
+    tv = externals[0]
+    mode = highest_mode(tv)
+    for key in output_section_keys(tv, all_outputs, sections):
+        sec = sections.setdefault(key, {})
+        sec.pop("mirror", None)
+        sec.pop("enabled", None)
+        if mode:
+            sec["mode"] = mode
+    sections[get_identity_key(tv, all_outputs)]["position"] = [0, 0]
+    mirrors = {}
+    for o in [internal, *externals[1:]]:
+        keys = output_section_keys(o, all_outputs, sections)
+        for key in keys:
             sec = sections.setdefault(key, {})
-            sec["mirror"] = internal["name"]
+            sec["mirror"] = tv["name"]
             sec.pop("enabled", None)
-            if mode:
-                sec["mode"] = mode
-    sections[get_identity_key(internal, all_outputs)]["position"] = [0, 0]
+        mirrors[o["name"]] = keys
+    return mirrors
 
 
 def output_section_keys(output: dict, all_outputs: list[dict], sections: dict[str, dict]) -> list[str]:
@@ -227,23 +233,29 @@ def output_section_keys(output: dict, all_outputs: list[dict], sections: dict[st
 
 
 def duplicate_saved_settings(externals: list[dict], all_outputs: list[dict],
-                             before: dict[str, dict], after: dict[str, dict]) -> dict[str, dict]:
-    """What Duplicate changed, per outputs.toml section: the previous mode and scale."""
+                             before: dict[str, dict], after: dict[str, dict],
+                             fields: tuple[str, ...] = ("mode", "scale")) -> dict[str, dict]:
+    """What Duplicate changed, per outputs.toml section: the previous `fields`
+    (native Duplicate changes only the TV's mode: a zoom the user sets while
+    duplicating is theirs, and stays for Extend)."""
     saved = {}
     for o in externals:
         for key in output_section_keys(o, all_outputs, after):
             old, new = before.get(key, {}), after.get(key, {})
-            if new.get("mode") != old.get("mode") or new.get("scale") != old.get("scale"):
-                saved[key] = {"output": o["name"], "mode": old.get("mode"), "scale": old.get("scale")}
+            if any(new.get(f) != old.get(f) for f in fields):
+                saved[key] = {"output": o["name"], **{f: old.get(f) for f in fields}}
     return saved
 
 
 def restore_saved_settings(sections: dict[str, dict], saved: dict[str, dict]) -> dict[str, dict]:
-    """Put back the mode and scale each external's sections had before Duplicate."""
+    """Put back what each external's sections had before Duplicate (the
+    fields its entry carries)."""
     restored = {k: dict(v) for k, v in sections.items()}
     for key, entry in saved.items():
         sec = restored.setdefault(key, {})
         for field in ("mode", "scale"):
+            if field not in entry:
+                continue
             if entry.get(field) is None:
                 sec.pop(field, None)
             else:
@@ -352,7 +364,7 @@ def clear_duplicate_layout() -> bool:
 
 
 def restore_after_screen_loss(target: str, native_keys: list[str] | None = None,
-                              layout: dict[str, list[int]] | None = None) -> None:
+                              layout: dict[str, list[int]] | None = None, source: str | None = None) -> None:
     """Supervisor side: a mirrored screen went away, so put its own mode back
     (and, native, end its `mirror`; with `layout`, the screens' Extend
     arrangement, so the TV plugged in again lands where the user put it), and
@@ -362,7 +374,7 @@ def restore_after_screen_loss(target: str, native_keys: list[str] | None = None,
         return
     changed = False
     saved = read_saved_settings()
-    mine = {k: e for k, e in saved.items() if e.get("output") == target}
+    mine = {k: e for k, e in saved.items() if e.get("output") in (target, source)}
     if mine or native_keys:
         path = outputs_toml_path()
         restored = restore_saved_settings(read_outputs_toml(path), mine)
@@ -388,8 +400,11 @@ def mirror_should_stop(outputs: list[dict], source: str, target: str) -> bool:
 
 
 def native_mirroring_supported(outputs: list[dict]) -> bool:
-    """The running Umbriel mirrors outputs itself (umbriel-output-mirror.patch)."""
-    return any("mirror" in o for o in outputs)
+    """The running Umbriel mirrors outputs itself and fits the whole TV on the
+    laptop (umbriel-output-mirror.patch with `mirror_fit`).  An Umbriel that
+    knows `mirror` but not `mirror_fit` would crop the TV's sides on the
+    laptop, so it gets the wl-mirror way until the next login."""
+    return any("mirror_fit" in o for o in outputs)
 
 
 def native_mirror_targets(outputs: list[dict], source: str) -> list[str]:
@@ -397,7 +412,7 @@ def native_mirror_targets(outputs: list[dict], source: str) -> list[str]:
 
 
 def native_mirror_should_stop(outputs: list[dict], source: str, target: str) -> bool:
-    """True once the TV is gone or no longer mirrors, or the laptop screen is off."""
+    """True once the source (TV) is gone or off, or the target no longer mirrors it."""
     by_name = {o.get("name"): o for o in outputs}
     src, tgt = by_name.get(source), by_name.get(target)
     return not src or not src.get("enabled") or not tgt or tgt.get("mirror") != source
@@ -416,9 +431,11 @@ def end_native_mirror(sections: dict[str, dict], keys: list[str]) -> dict[str, d
 
 
 def mirror_watch(source: str, target: str, keys: list[str]) -> int:
-    """Native Duplicate's supervisor.  Umbriel draws the mirror; this only puts
-    the TV's mode, its sections (`keys` in outputs.toml) and the laptop's
-    struts back when the TV is unplugged or the laptop screen goes off."""
+    """Native Duplicate's supervisor for one mirror (the laptop showing the
+    TV).  Umbriel draws the mirror and turns the laptop back into a desktop
+    the moment the TV goes; this then puts the TV's mode back, ends the
+    mirror in the laptop's sections (`keys` in outputs.toml) and writes the
+    screens' Extend arrangement, so a TV plugged in again lands right."""
     watcher = subprocess.Popen(["umbriel", "subscribe", "outputs"], stdout=subprocess.PIPE, text=True)
     layout = None
     try:
@@ -433,7 +450,7 @@ def mirror_watch(source: str, target: str, keys: list[str]) -> int:
                 # While both screens are here: their Extend arrangement, if any.
                 layout = read_extend_layouts().get(screens_key(outputs), {})
             if native_mirror_should_stop(outputs, source, target):
-                restore_after_screen_loss(target, native_keys=keys, layout=layout)
+                restore_after_screen_loss(target, native_keys=keys, layout=layout, source=source)
                 return 0
     finally:
         watcher.terminate()
@@ -765,10 +782,11 @@ def calculate_next_state(
             return "none", {}, ""
         return "toggle_panel", {}, ""
 
-    internal_on = bool(internal.get("enabled", False))
     # A native mirror has no desktop of its own, so Umbriel lists it as not
-    # enabled: it is still a screen that is on.
-    native_mirrored = any(o.get("mirror") for o in externals)
+    # enabled: it is still a screen that is on.  TV-main Duplicate mirrors the
+    # laptop; the earlier laptop-main one mirrored the externals.
+    internal_on = bool(internal.get("enabled", False)) or bool(internal.get("mirror"))
+    native_mirrored = any(o.get("mirror") for o in outputs)
     external_on = any(bool(o.get("enabled", False)) or bool(o.get("mirror")) for o in externals)
 
     forced_message: str | None = None
@@ -819,15 +837,13 @@ def calculate_next_state(
     internal_key = get_identity_key(internal, outputs)
     internal_sec = new_sections.setdefault(internal_key, {})
 
-    for o in externals:
+    for o in [internal, *externals]:
         new_sections.setdefault(get_identity_key(o, outputs), {})
         # Every section naming the screen: native Duplicate wrote `mirror` into
         # each, and the umbriel-displays plugin `enabled = false` beside it.
         for k in output_section_keys(o, outputs, new_sections):
             new_sections[k].pop("enabled", None)
             new_sections[k].pop("mirror", None)
-
-    internal_sec.pop("enabled", None)
 
     if target_mode == "external":
         internal_sec["enabled"] = False
@@ -930,29 +946,31 @@ def write_validated(path: str, content: str) -> bool:
     return True
 
 
+def mirror_section_keys(outputs: list[dict], sections: dict[str, dict]) -> dict[str, dict[str, list[str]]]:
+    """Native mirrors on screen now, by source: {source: {mirror: its sections}}."""
+    by_source: dict[str, dict[str, list[str]]] = {}
+    for o in outputs:
+        if o.get("mirror"):
+            by_source.setdefault(o["mirror"], {})[o["name"]] = output_section_keys(o, outputs, sections)
+    return by_source
+
+
 def duplicate_natively(internal: dict, external_outputs: list[dict], outputs: list[dict],
                        sections: dict[str, dict], outputs_path: str, rules_path: str) -> None:
-    """Umbriel mirrors the laptop onto each TV; the laptop's windows keep to
-    the TV-shaped area that the TV shows; one watcher per TV cleans up."""
-    externals = [o["name"] for o in external_outputs]
-    keys = {o["name"]: output_section_keys(o, outputs, sections) for o in external_outputs}
+    """TV is main: Umbriel shows the TV's desktop on the laptop (and any other
+    external); one watcher per mirror cleans up.  No struts: the laptop shows
+    all of the TV."""
+    tv = external_outputs[0]["name"]
+    mirrors = {o["name"]: output_section_keys(o, outputs, sections)
+               for o in [internal, *external_outputs[1:]]}
     if not (write_validated(outputs_path, render_outputs_toml(sections))
             and write_validated(rules_path, render_mirror_rules([]))):
         sys.exit(1)
     stop_mirrors()
     subprocess.run(["umbriel", "msg", "config-reload"], check=False)
-    if not wait_until_mirroring(internal["name"], externals):
+    if not wait_until_mirroring(tv, list(mirrors)):
         print("display-cycle: the screens did not start mirroring", file=sys.stderr)
-    # Umbriel shows the largest centred area of the laptop with the TV's shape
-    # (first external, at the mode Duplicate gave it): the struts keep windows in it.
-    first = external_outputs[0]
-    mode = highest_mode(first)
-    tw, th = mode_size(mode) if mode else current_size(first)
-    laptop = wait_for_bar(internal["name"]) or internal
-    _, struts = duplicate_region(laptop, tw / th if tw and th else 0)
-    if struts and write_validated(rules_path, render_mirror_rules([], struts)):
-        subprocess.run(["umbriel", "msg", "config-reload"], check=False)
-    start_mirror_watchers(internal["name"], keys)
+    start_mirror_watchers(tv, mirrors)
 
 
 def main() -> None:
@@ -980,8 +998,8 @@ def main() -> None:
     units = running_mirror_units()
     mirroring = bool(units)
     native = native_mirroring_supported(outputs)
-    native_targets = native_mirror_targets(outputs, internal["name"]) if internal else []
-    duplicating = mirroring or bool(native_targets)
+    native_mirrors = mirror_section_keys(outputs, existing_sections)
+    duplicating = mirroring or bool(native_mirrors)
     saved = read_saved_settings()
     if not duplicating:
         # Leaving Extend (F7, lid, login): keep its arrangement for next time.
@@ -1019,10 +1037,9 @@ def main() -> None:
 
     # Native Duplicate kept from before a re-login (relayout at login) has no
     # watchers yet: give it them, so an unplug still puts things back.
-    if action == "none" and native_targets and not units:
-        by_name = {o["name"]: o for o in outputs}
-        start_mirror_watchers(internal["name"], {
-            t: output_section_keys(by_name[t], outputs, existing_sections) for t in native_targets})
+    if action == "none" and native_mirrors and not units:
+        for source, mirrors in native_mirrors.items():
+            start_mirror_watchers(source, mirrors)
 
     if action == "input":
         target_vcp = sys.argv[2] if len(sys.argv) > 2 else "0x0f"
@@ -1050,7 +1067,8 @@ def main() -> None:
         rules_path = os.path.join(config_home, "umbriel", MIRROR_RULES_FILE)
         if not saved:
             # Record what Duplicate changes before changing it; kept if Duplicate is asked for again.
-            write_saved_settings(duplicate_saved_settings(external_outputs, outputs, existing_sections, new_sections))
+            write_saved_settings(duplicate_saved_settings(external_outputs, outputs, existing_sections, new_sections,
+                                                          fields=("mode",) if native else ("mode", "scale")))
         if native:
             duplicate_natively(internal, external_outputs, outputs, new_sections, outputs_path, rules_path)
             subprocess.run(["notify-send", "-a", "Displays", "-i", "video-display", message], check=False)

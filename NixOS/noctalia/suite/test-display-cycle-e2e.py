@@ -184,48 +184,67 @@ def side_by_side(o: dict) -> bool:
             and tv["position"]["x"] + tv["logical_size"]["width"] == lap["position"]["x"])
 
 
+def clean(sections: dict) -> bool:
+    return all("mirror" not in sec and sec.get("enabled") is not False for sec in sections.values())
+
+
+def set_field(cycle, outputs_toml: Path, keys, field: str, value) -> None:
+    secs = cycle.read_outputs_toml(str(outputs_toml))
+    for key in keys:
+        secs.setdefault(key, {})[field] = value
+    outputs_toml.write_text(cycle.render_outputs_toml(secs))
+    umbriel("msg", "config-reload")
+
+
+def tv_main(o: dict) -> bool:
+    """TV-main Duplicate: the TV is the desktop, the laptop shows it."""
+    return o[TV]["enabled"] and o[LAPTOP].get("mirror") == TV and o[LAPTOP]["powered"]
+
+
 def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     print("0. Laptop only, TV plugged in")
     umbriel("output-create", TV, "3840x2160")
     o = outputs()
     check("TV is off, laptop on", not o[TV]["enabled"] and o[LAPTOP]["enabled"], o[TV])
-    check("this Umbriel reports \"mirror\" (native mirroring)", "mirror" in o[TV])
+    check("this Umbriel reports \"mirror_fit\" (native mirroring)", "mirror_fit" in o[TV])
 
-    print("1. F7 -> Duplicate")
+    print("1. F7 -> Duplicate (TV is main)")
     f7(cycle)
     o = outputs()
-    check("TV mirrors the laptop", o[TV].get("mirror") == LAPTOP, o[TV])
-    check("TV is powered", o[TV]["powered"])
-    check("TV zoom covers it (1.875 for 2048x1280 on 3840x2160)", abs(o[TV]["scale"] - 1.875) < 1e-6, o[TV]["scale"])
-    check("laptop keeps its own desktop", o[LAPTOP]["enabled"] and o[LAPTOP]["scale"] == 1.25)
+    check("TV is the desktop, the laptop shows it", tv_main(o), o)
+    check("TV at its own zoom 1.25 and highest mode", o[TV]["scale"] == 1.25
+          and o[TV]["logical_size"] == {"width": 3072, "height": 1728}, o[TV])
+    check("laptop shows ALL of the TV (contain 0.8333: 3072 wide on 2560 px)",
+          abs(o[LAPTOP]["scale"] - 100 / 120) < 1e-6, o[LAPTOP]["scale"])
     rules = rules_toml.read_text()
-    check("struts keep windows in the 16:9 area", "[layout.struts]" in rules and "top = 64" in rules
-          and "bottom = 64" in rules, rules)
-    check("no wl-mirror window rule", "[[window_rule]]" not in rules)
+    check("no struts, no wl-mirror window rule", "[layout.struts]" not in rules and "[[window_rule]]" not in rules)
     check("one watcher runs", len(cycle.running_mirror_units()) == 1)
     check("message said Duplicate", "Duplicate displays" in log.read_text())
 
-    print("2. The umbriel-displays plugin writes enabled = false for the mirror")
-    secs = cycle.read_outputs_toml(str(outputs_toml))
-    for sec in tv_sections(outputs_toml):
-        secs[sec]["enabled"] = False
-    outputs_toml.write_text(cycle.render_outputs_toml(secs))
-    umbriel("msg", "config-reload")
+    print("2. The umbriel-displays plugin writes enabled = false for the laptop (the mirror)")
+    set_field(cycle, outputs_toml, [LAPTOP], "enabled", False)
     o = outputs()
-    check("TV still mirrors", o[TV].get("mirror") == LAPTOP and o[TV]["powered"], o[TV])
+    check("laptop still shows the TV", tv_main(o), o)
     check("watcher still runs", len(cycle.running_mirror_units()) == 1)
+
+    print("2b. The user changes the TV's zoom in Displays to 1.5 while duplicating")
+    set_field(cycle, outputs_toml, list(tv_sections(outputs_toml)), "scale", 1.5)
+    o = outputs()
+    check("TV zoom 1.5, laptop copy follows (2560 wide -> scale 1.0)",
+          o[TV]["scale"] == 1.5 and abs(o[LAPTOP]["scale"] - 1.0) < 1e-6, o)
 
     print("3. F7 -> Extend")
     f7(cycle)
     o = outputs()
-    check("TV is its own screen again", o[TV]["enabled"] and o[TV].get("mirror") is None, o[TV])
-    check("TV back at its own scale 1.25", o[TV]["scale"] == 1.25, o[TV]["scale"])
-    tv = tv_sections(outputs_toml)
+    check("both are screens of their own", o[TV]["enabled"] and o[LAPTOP]["enabled"]
+          and o[TV].get("mirror") is None and o[LAPTOP].get("mirror") is None, o)
+    check("TV keeps the zoom set while duplicating (1.5)", o[TV]["scale"] == 1.5, o[TV]["scale"])
+    check("laptop back at its own scale 1.25", o[LAPTOP]["scale"] == 1.25, o[LAPTOP]["scale"])
     check("no mirror / enabled = false left in outputs.toml",
-          all("mirror" not in s and s.get("enabled") is not False for s in tv.values()), tv)
-    check("struts gone", "[layout.struts]" not in rules_toml.read_text())
+          clean(cycle.read_outputs_toml(str(outputs_toml))), outputs_toml.read_text())
     check("watcher stopped", not cycle.running_mirror_units())
     check("nothing saved left", not cycle.read_saved_settings())
+    set_field(cycle, outputs_toml, list(tv_sections(outputs_toml)), "scale", 1.25)
 
     print("3b. In Extend the user drags the TV to the laptop's left (arrangement window)")
     secs = cycle.read_outputs_toml(str(outputs_toml))
@@ -241,11 +260,11 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     check("External only", o[TV]["enabled"] and not o[LAPTOP]["enabled"])
     f7(cycle)
     o = outputs()
-    check("Laptop only", not o[TV]["enabled"] and o[LAPTOP]["enabled"] and o[TV].get("mirror") is None)
+    check("Laptop only", not o[TV]["enabled"] and o[LAPTOP]["enabled"] and o[LAPTOP].get("mirror") is None)
 
     print("5b. F7 -> Duplicate, F7 -> Extend: the TV is back on the laptop's left")
     f7(cycle)
-    check("mirroring", outputs()[TV].get("mirror") == LAPTOP)
+    check("duplicating", tv_main(outputs()))
     f7(cycle)
     check("Extend keeps the user's arrangement", side_by_side(outputs()), outputs())
     f7(cycle)
@@ -253,30 +272,31 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
 
     print("6. F7 -> Duplicate, then the TV is unplugged")
     f7(cycle)
-    check("mirroring", outputs()[TV].get("mirror") == LAPTOP)
+    check("duplicating", tv_main(outputs()))
     umbriel("output-destroy", TV)
+    o = outputs()
+    check("laptop is a screen again at once (never dark)", o[LAPTOP]["enabled"] and o[LAPTOP]["powered"], o)
     check("watcher finished", wait_for(lambda: not cycle.running_mirror_units()))
-    check("struts gone", wait_for(lambda: "[layout.struts]" not in rules_toml.read_text()))
-    tv = tv_sections(outputs_toml)
-    check("TV's sections lost mirror and enabled = false",
-          all("mirror" not in s and s.get("enabled") is not False for s in tv.values()), tv)
+    check("laptop's sections lost mirror and enabled = false",
+          wait_for(lambda: clean(cycle.read_outputs_toml(str(outputs_toml)))), outputs_toml.read_text())
+    check("laptop at its own scale 1.25", outputs()[LAPTOP]["scale"] == 1.25)
 
     print("7. TV plugged in again")
     umbriel("output-create", TV, "3840x2160")
     o = outputs()
-    check("TV comes back as a screen, not dark, not mirroring",
-          o[TV]["enabled"] and o[TV].get("mirror") is None, o[TV])
-    check("...and where the user arranged it (left of the laptop)", side_by_side(o), o)
+    check("both come back as screens, nothing mirroring",
+          o[TV]["enabled"] and o[LAPTOP]["enabled"] and o[LAPTOP].get("mirror") is None, o)
+    check("...and where the user arranged them (TV on the left)", side_by_side(o), o)
 
     print("8. Duplicate, then the lid closes (relayout)")
     f7(cycle, "duplicate")
-    check("mirroring", outputs()[TV].get("mirror") == LAPTOP)
+    check("duplicating", tv_main(outputs()))
     (ROOT / "lid-closed").touch()
     f7(cycle, "relayout")
     (ROOT / "lid-closed").unlink()
     o = outputs()
-    check("External only: TV a screen, laptop off", o[TV]["enabled"] and not o[LAPTOP]["enabled"], o)
-    check("struts gone", "[layout.struts]" not in rules_toml.read_text())
+    check("External only: TV a screen, laptop off, no mirror",
+          o[TV]["enabled"] and not o[LAPTOP]["enabled"] and o[LAPTOP].get("mirror") is None, o)
     check("watcher stopped", not cycle.running_mirror_units())
 
     print("9. Duplicate kept across a re-login (relayout at login, no watchers yet)")
@@ -284,13 +304,21 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     f7(cycle, "duplicate")
     cycle.stop_mirrors()  # a re-login leaves no watcher behind
     f7(cycle, "relayout")
-    o = outputs()
-    check("still mirroring", o[TV].get("mirror") == LAPTOP, o[TV])
+    check("still duplicating", tv_main(outputs()), outputs())
     check("watcher started again", len(cycle.running_mirror_units()) == 1)
     f7(cycle)
-    check("F7 then goes to Extend", outputs()[TV]["enabled"] and not cycle.running_mirror_units())
-    return 1 if failures else 0
+    o = outputs()
+    check("F7 then goes to Extend", o[TV]["enabled"] and o[LAPTOP]["enabled"] and not cycle.running_mirror_units())
 
+    print("10. From the old laptop-main Duplicate (before this change), F7 goes to Extend cleanly")
+    f7(cycle, "laptop")
+    set_field(cycle, outputs_toml, list(tv_sections(outputs_toml)), "mirror", LAPTOP)
+    check("old-style state: TV mirrors the laptop", outputs()[TV].get("mirror") == LAPTOP)
+    f7(cycle)
+    o = outputs()
+    check("Extend, nothing mirroring", o[TV]["enabled"] and o[LAPTOP]["enabled"]
+          and o[TV].get("mirror") is None, o)
+    return 1 if failures else 0
 
 if __name__ == "__main__":
     code = main()
