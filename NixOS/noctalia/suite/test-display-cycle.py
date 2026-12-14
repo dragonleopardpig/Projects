@@ -152,6 +152,110 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertTrue(cycle.mirror_should_stop([off("eDP-1"), on("HDMI-A-1")], "eDP-1", "HDMI-A-1"))  # lid shut
         self.assertTrue(cycle.mirror_should_stop([], "eDP-1", "HDMI-A-1"))
 
+    def asus_modes(self):
+        # The ASUS VP327Q's real list (12-14): 16:9 modes plus two 16:10 ones
+        return [
+            {"width": 3840, "height": 2160, "refresh_mhz": 60000, "preferred": True, "current": True},
+            {"width": 2560, "height": 1440, "refresh_mhz": 59951},
+            {"width": 1920, "height": 1080, "refresh_mhz": 60000},
+            {"width": 1680, "height": 1050, "refresh_mhz": 59954},
+            {"width": 1440, "height": 900, "refresh_mhz": 59901},
+        ]
+
+    def test_aspect_match_mode(self):
+        self.asus_external["modes"] = self.asus_modes()
+        self.assertEqual(cycle.aspect_match_mode(self.asus_external, 2560 / 1600), "1680x1050@59.954")
+        self.assertEqual(cycle.aspect_match_mode(self.asus_external, 16 / 9), "3840x2160@60")
+        vst = {"modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000}]}
+        self.assertIsNone(cycle.aspect_match_mode(vst, 2560 / 1600))
+
+    def test_duplicate_gives_external_the_laptop_shape(self):
+        # USER 12-14: same shape on the external, so the mirror fills it
+        self.asus_external["modes"] = self.asus_modes()
+        self.asus_external["enabled"] = False
+        self.tianma_internal["enabled"] = True
+        before = {"ASUSTek COMPUTER INC VP327Q W2LMMU003887 ": {"scale": 1.25}}
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections=before,
+        )
+        self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
+        asus = sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]
+        self.assertEqual((asus["mode"], asus["scale"], asus["position"]), ("1680x1050@59.954", 1.0, [0, 0]))
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1050])
+
+        saved = cycle.duplicate_saved_settings([self.asus_external], [self.asus_external, self.tianma_internal],
+                                               before, sections)
+        self.assertEqual(saved, {"ASUSTek COMPUTER INC VP327Q W2LMMU003887 ": {"output": "HDMI-A-1",
+                                                                              "mode": None, "scale": 1.25}})
+        restored = cycle.restore_saved_settings(sections, saved)
+        self.assertNotIn("mode", restored["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
+        self.assertEqual(restored["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]["scale"], 1.25)
+
+        # Leaving Duplicate lays out from the restored scale again (4K / 1.25 = 1728)
+        self.asus_external["enabled"] = True
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections=restored,
+            mirroring=True,
+        )
+        self.assertEqual((action, msg), ("apply", "Extend displays"))
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1728])
+
+    def test_duplicate_also_sets_a_connector_named_section(self):
+        # outputs.toml on 12-14 held both the identity section and a "DP-1" one
+        # (umbriel-displays plugin); Duplicate must change and restore both.
+        self.asus_external["name"] = "DP-1"
+        self.asus_external["modes"] = self.asus_modes()
+        self.tianma_internal["enabled"] = True
+        asus_key = "ASUSTek COMPUTER INC VP327Q W2LMMU003887 "
+        before = {asus_key: {"scale": 1.25, "position": [0, 0]}, "DP-1": {"scale": 1.25, "position": [0, 0]}}
+        action, sections, _ = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections=before,
+            requested_mode="duplicate",
+        )
+        self.assertEqual(action, "duplicate")
+        for key in (asus_key, "DP-1"):
+            self.assertEqual((sections[key]["mode"], sections[key]["scale"]), ("1680x1050@59.954", 1.0))
+        saved = cycle.duplicate_saved_settings([self.asus_external], [self.asus_external, self.tianma_internal],
+                                               before, sections)
+        self.assertEqual(set(saved), {asus_key, "DP-1"})
+        restored = cycle.restore_saved_settings(sections, saved)
+        for key in (asus_key, "DP-1"):
+            self.assertNotIn("mode", restored[key])
+            self.assertEqual(restored[key]["scale"], 1.25)
+
+    def test_restore_puts_back_a_previous_mode(self):
+        sections = {"K": {"mode": "1680x1050@59.954", "scale": 1.0, "position": [0, 0]}}
+        restored = cycle.restore_saved_settings(sections, {"K": {"output": "DP-1", "mode": "3840x2160@60", "scale": 1.5}})
+        self.assertEqual(restored["K"], {"mode": "3840x2160@60", "scale": 1.5, "position": [0, 0]})
+        self.assertEqual(sections["K"]["mode"], "1680x1050@59.954")  # input left untouched
+
+    def test_duplicate_without_matching_mode_keeps_external_mode(self):
+        vst = {"name": "HDMI-A-1", "config_name": "VST VST 0x00000001", "enabled": True, "scale": 1.0,
+               "modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000, "preferred": True, "current": True}]}
+        self.tianma_internal["enabled"] = True
+        action, sections, _ = cycle.calculate_next_state(
+            [vst, self.tianma_internal], lid_closed=False, existing_sections={}, requested_mode="duplicate",
+        )
+        self.assertEqual(action, "duplicate")
+        self.assertNotIn("mode", sections["VST VST 0x00000001"])
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1080])
+
+    def test_saved_settings_file_round_trip(self):
+        with tempfile.TemporaryDirectory() as state:
+            old = os.environ.get("XDG_STATE_HOME")
+            os.environ["XDG_STATE_HOME"] = state
+            try:
+                self.assertEqual(cycle.read_saved_settings(), {})
+                cycle.write_saved_settings({"K": {"output": "DP-1", "mode": None, "scale": 1.25}})
+                self.assertEqual(cycle.read_saved_settings()["K"]["scale"], 1.25)
+                cycle.write_saved_settings({})
+                self.assertFalse(os.path.exists(cycle.saved_settings_path()))
+            finally:
+                if old is None:
+                    os.environ.pop("XDG_STATE_HOME", None)
+                else:
+                    os.environ["XDG_STATE_HOME"] = old
+
     def test_mirror_unit_names_are_valid(self):
         self.assertEqual(cycle.mirror_unit("HDMI-A-1"), "noctalia-display-mirror-HDMI-A-1")
         self.assertRegex(cycle.mirror_unit("weird name/1"), r"^[A-Za-z0-9_.-]+$")

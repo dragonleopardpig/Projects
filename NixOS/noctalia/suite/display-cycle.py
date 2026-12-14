@@ -11,7 +11,11 @@ an unplug would land full-screen on the laptop panel, showing that panel on
 itself.  A window rule per external screen (MIRROR_RULES_FILE, an optional
 include of config.toml) puts each mirror on its screen without taking focus;
 wl-mirror's own --fullscreen-output is ignored by Umbriel, which full-screens
-a new window on the focused output.
+a new window on the focused output.  While duplicating, each external screen
+runs its sharpest mode with the laptop panel's shape (USER 12-14: "same shape
+on external"), so the mirror fills it; the mode and scale it had before are
+kept in $XDG_STATE_HOME/noctalia-display-cycle/duplicate-modes.json and put
+back when Duplicate ends (next F7, lid closed, unplug, or a stale file).
 """
 
 import fcntl
@@ -67,6 +71,150 @@ def render_mirror_rules(targets: list[str]) -> str:
     return "\n".join(lines)
 
 
+def current_size(output: dict) -> tuple[int, int]:
+    modes = output.get("modes", [])
+    m = (next((m for m in modes if m.get("current")), None)
+         or next((m for m in modes if m.get("preferred")), modes[0] if modes else {}))
+    return m.get("width", 0), m.get("height", 0)
+
+
+def aspect_match_mode(output: dict, ratio: float) -> str | None:
+    """The output's largest mode with the given width/height ratio, as Umbriel's "WxH@Hz"."""
+    best = None
+    for m in output.get("modes", []):
+        w, h = m.get("width", 0), m.get("height", 0)
+        if not w or not h or abs(w / h - ratio) > 0.01:
+            continue
+        rank = (w * h, m.get("refresh_mhz", 0))
+        if best is None or rank > best[0]:
+            best = (rank, m)
+    if best is None:
+        return None
+    m = best[1]
+    size = f"{m['width']}x{m['height']}"
+    if not m.get("refresh_mhz"):
+        return size
+    return f"{size}@{m['refresh_mhz'] / 1000:.3f}".rstrip("0").rstrip(".")
+
+
+def apply_duplicate_modes(internal: dict, externals: list[dict], all_outputs: list[dict],
+                          sections: dict[str, dict]) -> None:
+    """Give each external screen the laptop panel's shape for Duplicate (USER 12-14).
+
+    The panel has one mode (2560x1600, 16:10); a 16:9 monitor has no such mode,
+    so each external goes to its sharpest mode of the same shape (ASUS VP327Q:
+    1680x1050) at scale 1, and the mirror fills it.  An external without one
+    keeps its mode (picture fitted, side bars).  Positions follow the new sizes.
+    """
+    iw, ih = current_size(internal)
+    if not iw or not ih:
+        return
+    x, first_height = 0, None
+    for o in externals:
+        keys = output_section_keys(o, all_outputs, sections)
+        sec = sections[keys[0]]
+        mode = aspect_match_mode(o, iw / ih)
+        if mode:
+            w, h = (int(v) for v in mode.split("@")[0].split("x"))
+            changes = {"mode": mode, "scale": 1.0, "position": [x, 0]}
+        else:
+            scale = sec.get("scale", o.get("scale") or get_default_scale(o))
+            w, h = (int(round(v / scale)) for v in current_size(o))
+            changes = {"position": [x, 0]}
+        for key in keys:
+            sections[key].update(changes)
+        x += w
+        if first_height is None:
+            first_height = h
+    sections[get_identity_key(internal, all_outputs)]["position"] = [0, first_height or 0]
+
+
+def output_section_keys(output: dict, all_outputs: list[dict], sections: dict[str, dict]) -> list[str]:
+    """Every outputs.toml section naming this output: its identity key, plus a
+    connector-named one (e.g. "DP-1") that the umbriel-displays plugin may have
+    written alongside, since which of the two Umbriel prefers is not known."""
+    keys = [get_identity_key(output, all_outputs)]
+    name = output.get("name", "")
+    if name and name not in keys and name in sections:
+        keys.append(name)
+    return keys
+
+
+def duplicate_saved_settings(externals: list[dict], all_outputs: list[dict],
+                             before: dict[str, dict], after: dict[str, dict]) -> dict[str, dict]:
+    """What Duplicate changed, per outputs.toml section: the previous mode and scale."""
+    saved = {}
+    for o in externals:
+        for key in output_section_keys(o, all_outputs, after):
+            old, new = before.get(key, {}), after.get(key, {})
+            if "mode" in new and new.get("mode") != old.get("mode"):
+                saved[key] = {"output": o["name"], "mode": old.get("mode"), "scale": old.get("scale")}
+    return saved
+
+
+def restore_saved_settings(sections: dict[str, dict], saved: dict[str, dict]) -> dict[str, dict]:
+    """Put back the mode and scale each external's sections had before Duplicate."""
+    restored = {k: dict(v) for k, v in sections.items()}
+    for key, entry in saved.items():
+        sec = restored.setdefault(key, {})
+        for field in ("mode", "scale"):
+            if entry.get(field) is None:
+                sec.pop(field, None)
+            else:
+                sec[field] = entry[field]
+    return restored
+
+
+def saved_settings_path() -> str:
+    state_home = os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state"))
+    return os.path.join(state_home, "noctalia-display-cycle", "duplicate-modes.json")
+
+
+def read_saved_settings() -> dict[str, dict]:
+    try:
+        with open(saved_settings_path(), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def write_saved_settings(saved: dict[str, dict]) -> None:
+    path = saved_settings_path()
+    if not saved:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), suffix=".tmp", delete=False) as f:
+        json.dump(saved, f, indent=1)
+        tmp_name = f.name
+    os.replace(tmp_name, path)
+
+
+def outputs_toml_path() -> str:
+    config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    return os.path.join(config_home, "umbriel", "outputs.toml")
+
+
+def restore_after_screen_loss(target: str) -> None:
+    """Supervisor side: a mirrored screen went away, so put its own mode back."""
+    lock = acquire_lock(wait_s=10.0)
+    if lock is None:
+        return
+    saved = read_saved_settings()
+    mine = {k: e for k, e in saved.items() if e.get("output") == target}
+    if not mine:
+        return
+    path = outputs_toml_path()
+    restored = restore_saved_settings(read_outputs_toml(path), mine)
+    if write_validated(path, render_outputs_toml(restored)):
+        write_saved_settings({k: e for k, e in saved.items() if k not in mine})
+        subprocess.run(["umbriel", "msg", "config-reload"], check=False)
+
+
 def mirror_should_stop(outputs: list[dict], source: str, target: str) -> bool:
     """True once the mirrored screen or the screen showing it is gone or off."""
     enabled = {o.get("name") for o in outputs if o.get("enabled")}
@@ -79,6 +227,7 @@ def mirror_run(source: str, target: str) -> int:
         ["wl-mirror", "--fullscreen-output", target, "--title", mirror_title(target), source]
     )
     watcher = subprocess.Popen(["umbriel", "subscribe", "outputs"], stdout=subprocess.PIPE, text=True)
+    screen_lost = threading.Event()
 
     def watch() -> None:
         for line in watcher.stdout:
@@ -87,12 +236,16 @@ def mirror_run(source: str, target: str) -> int:
             except (ValueError, AttributeError):
                 continue
             if isinstance(outputs, list) and mirror_should_stop(outputs, source, target):
+                screen_lost.set()
                 mirror.terminate()
                 return
 
     threading.Thread(target=watch, daemon=True).start()
     code = mirror.wait()
     watcher.terminate()
+    if screen_lost.is_set():
+        # Unplug or panel off: no F7 press will come to undo Duplicate's mode.
+        restore_after_screen_loss(target)
     # A mirror stopped on purpose (screen gone) is a clean end, not a unit failure.
     return 0 if code < 0 else code
 
@@ -416,6 +569,7 @@ def calculate_next_state(
             current_x += int(round(w / scale))
 
         if target_mode == "duplicate":
+            apply_duplicate_modes(internal, externals, outputs, new_sections)
             return "duplicate", new_sections, "Duplicate displays"
         mode_title = "Extend displays"
     else:
@@ -424,15 +578,23 @@ def calculate_next_state(
     return "apply", new_sections, mode_title
 
 
-def acquire_lock():
+def acquire_lock(wait_s: float = 0.0):
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", tempfile.gettempdir())
     lock_path = os.path.join(runtime_dir, "display-cycle.lock")
+    deadline = time.monotonic() + wait_s
     try:
         lock_file = open(lock_path, "w")
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return lock_file
-    except (BlockingIOError, OSError):
+    except OSError:
         return None
+    while True:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return lock_file
+        except (BlockingIOError, OSError):
+            if time.monotonic() >= deadline:
+                lock_file.close()
+                return None
+            time.sleep(0.2)
 
 
 def write_validated(path: str, content: str) -> bool:
@@ -468,17 +630,36 @@ def main() -> None:
     internal_secondary = is_internal_on_secondary_gpu(internal["name"]) if internal else False
 
     config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
-    outputs_path = os.path.join(config_home, "umbriel", "outputs.toml")
+    outputs_path = outputs_toml_path()
     existing_sections = read_outputs_toml(outputs_path)
+    mirroring = bool(running_mirror_units())
+    saved = read_saved_settings()
 
-    action, new_sections, message = calculate_next_state(
-        outputs,
-        lid_closed,
-        existing_sections,
-        requested_mode=arg,
-        internal_on_secondary_gpu=internal_secondary,
-        mirroring=bool(running_mirror_units()),
-    )
+    def reload_with(sections: dict[str, dict]) -> bool:
+        if not write_validated(outputs_path, render_outputs_toml(sections)):
+            return False
+        subprocess.run(["umbriel", "msg", "config-reload"], check=False)
+        return True
+
+    # Duplicate's external modes left over with no mirror running (a reboot or
+    # crash during Duplicate): put the screens back before anything else.
+    if saved and not mirroring:
+        existing_sections = restore_saved_settings(existing_sections, saved)
+        if reload_with(existing_sections):
+            write_saved_settings({})
+        saved = {}
+
+    def next_state(sections: dict[str, dict]):
+        return calculate_next_state(
+            outputs,
+            lid_closed,
+            sections,
+            requested_mode=arg,
+            internal_on_secondary_gpu=internal_secondary,
+            mirroring=mirroring,
+        )
+
+    action, new_sections, message = next_state(existing_sections)
 
     if action == "input":
         target_vcp = sys.argv[2] if len(sys.argv) > 2 else "0x0f"
@@ -488,10 +669,21 @@ def main() -> None:
     # Every other mode change ends Duplicate; "none" (relayout, nothing to do) keeps it.
     if action in ("apply", "toggle_panel", "lid_closed_warning", "gpu_locked_warning"):
         stop_mirrors()
+        if saved:
+            # Leaving Duplicate: lay out again from the externals' own modes and scales.
+            existing_sections = restore_saved_settings(existing_sections, saved)
+            action, new_sections, message = next_state(existing_sections)
+            if action != "apply" and not reload_with(existing_sections):
+                sys.exit(1)
+            write_saved_settings({})
 
     if action == "duplicate":
-        externals = [o["name"] for o in outputs if not re.match(r"^(eDP|LVDS|DSI)-", o.get("name", ""))]
+        external_outputs = [o for o in outputs if not re.match(r"^(eDP|LVDS|DSI)-", o.get("name", ""))]
+        externals = [o["name"] for o in external_outputs]
         rules_path = os.path.join(config_home, "umbriel", MIRROR_RULES_FILE)
+        if not saved:
+            # Record what Duplicate changes before changing it; kept if Duplicate is asked for again.
+            write_saved_settings(duplicate_saved_settings(external_outputs, outputs, existing_sections, new_sections))
         if not (write_validated(outputs_path, render_outputs_toml(new_sections))
                 and write_validated(rules_path, render_mirror_rules(externals))):
             sys.exit(1)
