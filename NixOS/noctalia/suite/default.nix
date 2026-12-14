@@ -27,6 +27,8 @@ let
       ./background-only-shaders.patch
       # Backport the config validator used by Umbriel Shaders (upstream 9180a95).
       ./umbriel-validate-json.patch
+      # Native output mirroring for F7 Duplicate: [output.X] mirror = "eDP-1".
+      ./umbriel-output-mirror.patch
     ];
   });
   lockAndBlank = pkgs.writeShellApplication {

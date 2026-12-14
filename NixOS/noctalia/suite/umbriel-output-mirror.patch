@@ -1,0 +1,771 @@
+Native output mirroring for Umbriel (F7 Duplicate, USER 12-14).
+
+[output.<name>] mirror = "<connector or name>" shows that output's picture on
+this one instead of a desktop of its own: drawn by Umbriel at this screen's
+own resolution, scaled to cover it (largest centred region of the source with
+this screen's shape), the source's pointer drawn on top.  Clients on the
+source render for the sharper screen.  `mirror` outranks `enabled`; with the
+source gone or off the screen shows a desktop of its own.  Output-management
+clients leave a mirror alone.  `umbriel outputs --json` carries "mirror".
+Written against pinned b95c1ae plus the patches listed before it.
+
+diff --git a/src/config/config.h b/src/config/config.h
+index 94a75f50..bb11af56 100644
+--- a/src/config/config.h
++++ b/src/config/config.h
+@@ -317,6 +317,15 @@ namespace umbriel {
+     // False powers the monitor off, removes it from the layout, and hides its
+     // workspaces from the desktop. Content is preserved while disabled.
+     bool enabled = true;
++    // Duplicate: show this output's picture of another output (connector or
++    // descriptor) instead of a desktop of its own. The output stays powered
++    // but leaves the layout -- no workspaces, layer surfaces or pointer entry --
++    // and shows the source's largest centred region of its own shape, drawn at
++    // its own resolution. Layout struts on the source keep windows inside that
++    // region when the shapes differ. It outranks `enabled`, so a display tool
++    // that records the desktop-less mirror as `enabled = false` does not end it;
++    // while the source is gone or off, the screen shows a desktop of its own.
++    std::optional<std::string> mirror;
+     std::optional<OutputMode> mode;
+     std::optional<std::array<int, 2>> position;
+     std::optional<double> scale;
+diff --git a/src/config/fields_output.cpp b/src/config/fields_output.cpp
+index 18860d2b..7226aeff 100644
+--- a/src/config/fields_output.cpp
++++ b/src/config/fields_output.cpp
+@@ -83,6 +83,7 @@ namespace umbriel {
+       };
+       static const registry::Fields<O> fields{
+           boolean("enabled", &O::enabled),
++          registry::text("mirror", &O::mirror),
+           boolean("focus_at_startup", &O::focusAtStartup),
+           boolean("tearing", &O::allowTearing),
+           boolean("direct_scanout", &O::directScanout),
+diff --git a/src/output/output.cpp b/src/output/output.cpp
+index e7d4f2c8..8e041ca2 100644
+--- a/src/output/output.cpp
++++ b/src/output/output.cpp
+@@ -40,8 +40,10 @@ extern "C" {
+ #include <algorithm>
+ #include <cassert>
+ #include <cmath>
++#include <cstdio>
+ #include <cstdlib>
+ #include <ctime>
++#include <vector>
+ #include <drm_fourcc.h>
+ #include <format>
+ 
+@@ -185,7 +187,8 @@ namespace umbriel {
+         wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onDirectScanoutTimer, this);
+ 
+     applyCursorConfig();
+-    m_desktopEnabled = m_server->initialOutputEnabled(*this);
++    m_mirrorSource = resolveMirrorSource();
++    m_desktopEnabled = m_mirrorSource == nullptr && (mirrorConfigured() || m_server->initialOutputEnabled(*this));
+     if (!applyConfiguredState()) {
+       // Do not advertise a logical output whose initial backend enable failed.
+       // Keeping it disabled lets a later output-enable action retry the commit.
+@@ -495,7 +498,7 @@ namespace umbriel {
+ 
+   bool Output::configuredDirectScanoutEnabled() const {
+     const OutputRule* rule = findOutputRule(config(), identity());
+-    return rule == nullptr || rule->directScanout;
++    return !mirroring() && (rule == nullptr || rule->directScanout);
+   }
+ 
+   bool Output::configuredTearingAllowed() const {
+@@ -634,7 +637,7 @@ namespace umbriel {
+       return false;
+     }
+     const std::optional<double> configuredScale = rule != nullptr ? rule->scale : std::nullopt;
+-    const bool enabled = desktopEnabled() && !m_dpmsOff;
++    const bool enabled = (desktopEnabled() || mirroring()) && !m_dpmsOff;
+     wlr_output_state state{};
+     wlr_output_state_init(&state);
+     if (stageGeometry && outputEnableNeedsStaging(*m_output, enabled)) {
+@@ -668,10 +671,12 @@ namespace umbriel {
+         }
+       }
+ 
+-      if (configuredScale) {
++      if (mirroring()) {
++        // updateMirrorGeometry() sets the scale that covers the source.
++      } else if (configuredScale) {
+         wlr_output_state_set_scale(&state, static_cast<float>(*configuredScale));
+         scaleStaged = true;
+-      } else if (m_appliedConfiguredScale) {
++      } else if (m_appliedConfiguredScale || m_mirrorScaleApplied) {
+         wlr_output_state_set_scale(&state, m_defaultScale);
+         scaleStaged = true;
+       }
+@@ -980,6 +985,7 @@ namespace umbriel {
+     }
+     if (enabled && scaleStaged) {
+       m_appliedConfiguredScale = configuredScale.has_value();
++      m_mirrorScaleApplied = false;
+     }
+     if (enabled) {
+       // Every successful enabled-state commit above staged either an HDR bypass
+@@ -1142,7 +1148,14 @@ namespace umbriel {
+     m_runtimeSdrWhite.reset();
+     const bool previousDesktopEnabled = m_desktopEnabled;
+     const bool previousDpmsOff = m_dpmsOff;
+-    m_desktopEnabled = configuredEnabled();
++    Output* const previousMirrorSource = m_mirrorSource;
++    // `mirror` outranks `enabled`: a mirror has no desktop of its own, and a
++    // display tool that writes that down as `enabled = false` must not end it.
++    // With its source gone or off, the screen shows a desktop of its own
++    // instead, so closing the laptop never leaves every screen dark.
++    m_mirrorSource = resolveMirrorSource();
++    m_mirrorDetached = false;
++    m_desktopEnabled = m_mirrorSource == nullptr && (mirrorConfigured() || configuredEnabled());
+     if (m_desktopEnabled != previousDesktopEnabled) {
+       // Logical disablement subsumes DPMS. A later logical enable must power
+       // the connector on instead of reviving it in a stale DPMS-off state.
+@@ -1164,8 +1177,10 @@ namespace umbriel {
+     if (!applyConfiguredState()) {
+       m_desktopEnabled = previousDesktopEnabled;
+       m_dpmsOff = previousDpmsOff;
++      m_mirrorSource = previousMirrorSource;
+       return false;
+     }
++    wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
+     if (desktopEnabled()) {
+       wlr_output_layout_output* layoutOutput = addToLayout();
+       // Re-bind the scene output after a disable removed it from the layout.
+@@ -1174,6 +1189,15 @@ namespace umbriel {
+     } else {
+       wlr_output_layout_remove(m_server->outputLayout(), m_output);
+     }
++    updateMirrorGeometry();
++    if (m_mirrorSource != previousMirrorSource) {
++      kLog.info(
++          "output '{}': {}", m_output->name,
++          m_mirrorSource != nullptr ? std::string("mirroring '") + m_mirrorSource->wlr()->name + "'" : "mirror off"
++      );
++      // Clients on the source draw for the sharper of the two screens.
++      m_server->refreshSurfaceScales();
++    }
+     applyOutputEffects();
+     markDirty(Dirty::LayerArrange | Dirty::Banner);
+     if (m_server->sessionLocked()) {
+@@ -1215,7 +1239,7 @@ namespace umbriel {
+   }
+ 
+   bool Output::setPowered(bool powered) {
+-    if (!desktopEnabled()) {
++    if (!desktopEnabled() && !mirroring()) {
+       return false;
+     }
+     const bool dpmsOff = !powered;
+@@ -1244,6 +1268,12 @@ namespace umbriel {
+       lock->handleOutputStateChanged(*this);
+     }
+     m_server->updateOutputManagerConfig();
++    // A mirror shows this output, so it blanks and wakes with it.
++    for (const auto& other : m_server->outputs()) {
++      if (other->mirrorSource() == this) {
++        (void)other->setPowered(powered);
++      }
++    }
+     return true;
+   }
+ 
+@@ -1348,8 +1378,119 @@ namespace umbriel {
+     if (surface == nullptr || self == nullptr || self->m_output == nullptr) {
+       return;
+     }
+-    wlr_fractional_scale_v1_notify_scale(surface, self->m_output->scale);
+-    wlr_surface_set_preferred_buffer_scale(surface, static_cast<int32_t>(std::ceil(self->m_output->scale)));
++    const double scale = self->clientScale();
++    wlr_fractional_scale_v1_notify_scale(surface, scale);
++    wlr_surface_set_preferred_buffer_scale(surface, static_cast<int32_t>(std::ceil(scale)));
++  }
++
++  bool Output::mirrorConfigured() const {
++    const OutputRule* rule = findOutputRule(config(), identity());
++    return rule != nullptr && rule->mirror && !rule->mirror->empty();
++  }
++
++  Output* Output::resolveMirrorSource() const {
++    if (!mirrorConfigured()) {
++      return nullptr;
++    }
++    const OutputRule* rule = findOutputRule(config(), identity());
++    for (const auto& candidate : m_server->outputs()) {
++      Output* source = candidate.get();
++      if (source == this || source->wlr() == nullptr
++          || outputNameMatch(source->identity(), *rule->mirror) == OutputNameMatch::None) {
++        continue;
++      }
++      // Only a desktop output can be shown: no chains, nothing the config or an
++      // output-management client turns off.
++      const OutputRule* sourceRule = findOutputRule(config(), source->identity());
++      if (sourceRule != nullptr && (!sourceRule->enabled || (sourceRule->mirror && !sourceRule->mirror->empty()))) {
++        return nullptr;
++      }
++      return source->desktopEnabled() ? source : nullptr;
++    }
++    return nullptr;
++  }
++
++  bool Output::mirrorStateStale() const {
++    return m_mirrorDetached || resolveMirrorSource() != m_mirrorSource;
++  }
++
++  void Output::detachMirrorSource(const Output* source) {
++    if (m_mirrorSource != source || source == nullptr) {
++      return;
++    }
++    m_mirrorSource = nullptr;
++    m_mirrorDetached = true;
++    wlr_scene_output_set_mirror_cursor(m_sceneOutput, nullptr, 0, 0);
++  }
++
++  void Output::updateMirrorGeometry() {
++    if (m_mirrorSource == nullptr) {
++      wlr_scene_output_set_mirror_cursor(m_sceneOutput, nullptr, 0, 0);
++      return;
++    }
++    if (!m_output->enabled) {
++      return;
++    }
++    wlr_box source{};
++    wlr_output_layout_get_box(m_server->outputLayout(), m_mirrorSource->wlr(), &source);
++    int width = 0;
++    int height = 0;
++    wlr_output_transformed_resolution(m_output, &width, &height);
++    if (source.width <= 0 || source.height <= 0 || width <= 0 || height <= 0) {
++      // The source is off for now: show nothing of it.
++      wlr_scene_output_set_mirror_cursor(m_sceneOutput, nullptr, 0, 0);
++      return;
++    }
++    // Cover: the largest centred region of the source with this output's
++    // shape. Scales move in the 1/120 steps fractional-scale clients use. The
++    // source's exact logical size (pixels / scale) is used, not the layout's
++    // whole-pixel box, which would zoom a step too far at scales like 1.5.
++    int sourcePixelsWidth = 0;
++    int sourcePixelsHeight = 0;
++    wlr_output_transformed_resolution(m_mirrorSource->wlr(), &sourcePixelsWidth, &sourcePixelsHeight);
++    const double sourceScale = m_mirrorSource->wlr()->scale > 0.0F ? m_mirrorSource->wlr()->scale : 1.0;
++    const double sourceWidth =
++        sourcePixelsWidth > 0 ? sourcePixelsWidth / sourceScale : static_cast<double>(source.width);
++    const double sourceHeight =
++        sourcePixelsHeight > 0 ? sourcePixelsHeight / sourceScale : static_cast<double>(source.height);
++    double scale = std::max(static_cast<double>(width) / sourceWidth, static_cast<double>(height) / sourceHeight);
++    scale = std::ceil(scale * 120.0 - 1e-6) / 120.0;
++    if (std::abs(static_cast<double>(m_output->scale) - scale) > 1e-6) {
++      wlr_output_state state{};
++      wlr_output_state_init(&state);
++      wlr_output_state_set_scale(&state, static_cast<float>(scale));
++      if (wlr_output_commit_state(m_output, &state)) {
++        m_mirrorScaleApplied = true;
++        m_server->refreshSurfaceScales();
++      } else {
++        kLog.warn("output '{}': failed to set mirror scale {}", m_output->name, scale);
++      }
++      wlr_output_state_finish(&state);
++    }
++    int logicalWidth = 0;
++    int logicalHeight = 0;
++    wlr_output_effective_resolution(m_output, &logicalWidth, &logicalHeight);
++    wlr_scene_output_set_position(
++        m_sceneOutput, source.x + (source.width - logicalWidth) / 2, source.y + (source.height - logicalHeight) / 2
++    );
++    wlr_scene_output_set_mirror_cursor(m_sceneOutput, m_mirrorSource->wlr(), source.x, source.y);
++    wlr_output_schedule_frame(m_output);
++  }
++
++  void Output::updateMirrorCursor() {
++    if (m_mirrorSource != nullptr && m_output->enabled) {
++      wlr_scene_output_update_mirror_cursor(m_sceneOutput);
++    }
++  }
++
++  double Output::clientScale() const {
++    double scale = m_output != nullptr ? static_cast<double>(m_output->scale) : 1.0;
++    for (const auto& other : m_server->outputs()) {
++      if (other->m_mirrorSource == this && other->wlr() != nullptr && other->wlr()->enabled) {
++        scale = std::max(scale, static_cast<double>(other->wlr()->scale));
++      }
++    }
++    return scale;
+   }
+ 
+   Output::~Output() {
+@@ -1829,6 +1970,14 @@ namespace umbriel {
+       return;
+     }
+     const OutputFrameScope frameScope(*m_server);
++    // A pointer move or shape change on a mirrored output reaches its mirrors
++    // here: the source gets a frame for it, the mirrors otherwise would not.
++    updateMirrorCursor();
++    for (const auto& other : m_server->outputs()) {
++      if (other->mirrorSource() == this) {
++        other->updateMirrorCursor();
++      }
++    }
+     if (m_frameRetryTimer != nullptr) {
+       wl_event_source_timer_update(m_frameRetryTimer, 0);
+     }
+@@ -2014,6 +2163,35 @@ namespace umbriel {
+         // Reject the incomplete frame and resume native slide at the same progress.
+         m_workspaceGroup->abandonReveal();
+       }
++#ifdef UMBRIEL_TEST_IPC
++      // A mirror has no wl_output global, so no screenshot client can see it. Test builds dump one composed mirror
++      // frame as raw ABGR8888 to $UMBRIEL_TEST_MIRROR_DUMP (consumed: the next request is a new file).
++      if (built && mirroring() && state.buffer != nullptr) {
++        if (const char* dump = std::getenv("UMBRIEL_TEST_MIRROR_DUMP"); dump != nullptr && dump[0] != '\0') {
++          const std::string request = std::string(dump) + ".request";
++          if (std::FILE* marker = std::fopen(request.c_str(), "r")) {
++            std::fclose(marker);
++            if (wlr_texture* texture = wlr_texture_from_buffer(m_server->renderer(), state.buffer)) {
++              const uint32_t stride = texture->width * 4;
++              std::vector<uint8_t> pixels(static_cast<size_t>(stride) * texture->height);
++              const wlr_texture_read_pixels_options options{
++                  .data = pixels.data(), .format = DRM_FORMAT_ABGR8888, .stride = stride, .dst_x = 0, .dst_y = 0,
++                  .src_box = {},
++              };
++              if (wlr_texture_read_pixels(texture, &options)) {
++                if (std::FILE* out = std::fopen(dump, "wb")) {
++                  std::fwrite(pixels.data(), 1, pixels.size(), out);
++                  std::fclose(out);
++                  kLog.info("output '{}': dumped {}x{} mirror frame", m_output->name, texture->width, texture->height);
++                }
++              }
++              wlr_texture_destroy(texture);
++            }
++            std::remove(request.c_str());
++          }
++        }
++      }
++#endif
+       if (built) {
+         // Hardware gamma only (DRM). Nested Wayland has no gamma LUT; leave that alone.
+         // Apply only when dirty: uploading the LUT every frame stalls the compositor.
+diff --git a/src/output/output.h b/src/output/output.h
+index 8f163cfe..c5cd09b2 100644
+--- a/src/output/output.h
++++ b/src/output/output.h
+@@ -112,6 +112,23 @@ namespace umbriel {
+     [[nodiscard]] bool dpmsOff() const { return m_dpmsOff; }
+     [[nodiscard]] bool configuredEnabled() const;
+     [[nodiscard]] bool desktopEnabled() const { return m_desktopEnabled; }
++    // Duplicate (OutputRule::mirror): the output whose picture this one shows.
++    // A mirror is powered but outside the layout, so desktopEnabled() is false.
++    [[nodiscard]] Output* mirrorSource() const { return m_mirrorSource; }
++    [[nodiscard]] bool mirroring() const { return m_mirrorSource != nullptr; }
++    // The configuration asks for a different source than the one shown (or the
++    // source went away); applyOutputState() brings the two back in line.
++    [[nodiscard]] bool mirrorStateStale() const;
++    // Called before `source` is destroyed: forget it without touching it again.
++    void detachMirrorSource(const Output* source);
++    // Cover the source's centred region of this output's shape: scale and scene
++    // position follow the source's layout box. No-op for an ordinary output.
++    void updateMirrorGeometry();
++    // Bring the mirror's copy of the source pointer up to date (damage + frame).
++    void updateMirrorCursor();
++    // Scale clients on this output should draw at: its own, or that of a
++    // sharper output mirroring it, so the mirror shows real detail.
++    [[nodiscard]] double clientScale() const;
+     [[nodiscard]] HdrMode hdrMode() const;
+     [[nodiscard]] bool hdrRequested() const;
+     [[nodiscard]] bool hdrActive() const;
+@@ -234,6 +251,8 @@ namespace umbriel {
+     [[nodiscard]] bool effectCapturePending(int captureLocks) const;
+     void disarmEffectFrame();
+     wlr_output_layout_output* addToLayout();
++    [[nodiscard]] bool mirrorConfigured() const;
++    [[nodiscard]] Output* resolveMirrorSource() const;
+     void arrangeLayer(wlr_scene_tree* tree, const wlr_box* fullArea, wlr_box* usableArea, bool exclusive);
+     void updateOptimizedBlur(const wlr_box& fullArea);
+     void updateHdrAvailability(bool activationRejected = false);
+@@ -267,6 +286,12 @@ namespace umbriel {
+     std::optional<CursorPlaneState> m_syntheticPlaneCursor;
+ #endif
+     bool m_desktopEnabled = true;
++    Output* m_mirrorSource = nullptr;
++    // The source was destroyed under this mirror; re-resolve on the next refresh.
++    bool m_mirrorDetached = false;
++    // updateMirrorGeometry() committed a scale of its own, to be undone when
++    // the output stops mirroring.
++    bool m_mirrorScaleApplied = false;
+     bool m_dpmsOff = false;
+     bool m_modeFallbackWarned = false;
+     std::optional<FormatTier> m_vrrDroppedTier;
+diff --git a/src/server/ipc_commands.cpp b/src/server/ipc_commands.cpp
+index ccdb4116..6fae3cc9 100644
+--- a/src/server/ipc_commands.cpp
++++ b/src/server/ipc_commands.cpp
+@@ -941,7 +941,13 @@ namespace umbriel {
+       const OutputIdentity identity = output->identity();
+       const bool hasIdentity = !identity.make.empty() || !identity.model.empty() || !identity.serial.empty();
+       const bool desktopEnabled = output->desktopEnabled();
+-      const wlr_box layoutBox = output->layoutBox();
++      wlr_box layoutBox = output->layoutBox();
++      if (output->mirroring() && output->sceneOutput() != nullptr) {
++        // A mirror is outside the layout: report the source region it shows.
++        layoutBox.x = output->sceneOutput()->x;
++        layoutBox.y = output->sceneOutput()->y;
++        wlr_output_effective_resolution(output->wlr(), &layoutBox.width, &layoutBox.height);
++      }
+       const wlr_box usable = desktopEnabled ? output->usableArea() : wlr_box{};
+       const WorkspaceGroup* group = output->workspaceGroup();
+       const Workspace* activeWorkspace = group != nullptr ? group->active() : nullptr;
+@@ -972,12 +978,15 @@ namespace umbriel {
+           {"config_name", hasIdentity ? nlohmann::json(outputDescriptor(identity)) : nlohmann::json(nullptr)},
+           {"physical_size", {{"width_mm", wlrOutput->phys_width}, {"height_mm", wlrOutput->phys_height}}},
+           {"enabled", desktopEnabled},
+-          {"powered", desktopEnabled && !output->dpmsOff()},
++          {"powered", (desktopEnabled || output->mirroring()) && !output->dpmsOff()},
++          // Duplicate: the output this one shows (OutputRule::mirror), or null.
++          {"mirror", output->mirroring() ? nlohmann::json(output->mirrorSource()->wlr()->name) : nlohmann::json(nullptr)},
+           {"focused", output.get() == preferred},
+           {"active_workspace", activeWorkspace != nullptr ? activeWorkspace->id() : ""},
+           {"position", {{"x", layoutBox.x}, {"y", layoutBox.y}}},
+           {"logical_size",
+-           {{"width", desktopEnabled ? layoutBox.width : 0}, {"height", desktopEnabled ? layoutBox.height : 0}}},
++           {{"width", desktopEnabled || output->mirroring() ? layoutBox.width : 0},
++            {"height", desktopEnabled || output->mirroring() ? layoutBox.height : 0}}},
+           {"usable_area", {{"x", usable.x}, {"y", usable.y}, {"width", usable.width}, {"height", usable.height}}},
+           {"transform", transformName(wlrOutput->transform)},
+           {"scale", wlrOutput->scale},
+diff --git a/src/server/server.h b/src/server/server.h
+index b7137cc6..cc392080 100644
+--- a/src/server/server.h
++++ b/src/server/server.h
+@@ -438,6 +438,10 @@ namespace umbriel {
+     // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
+     // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
+     void refreshSurfaceScales();
++    // Duplicate: re-resolve every mirror whose source changed, then place each
++    // mirror over its source's current layout box.
++    void refreshMirrors();
++    void updateMirrorGeometry();
+     // Re-evaluate each output's policy after keyboard focus or a dynamic window rule changes.
+     void refreshOutputPolicies();
+     [[nodiscard]] wlr_output* preferredOutput() const;
+@@ -1004,6 +1008,7 @@ namespace umbriel {
+     wl_listener m_outputManagerApply{};
+     wl_listener m_outputManagerTest{};
+     wl_listener m_outputLayoutChange{};
++    bool m_refreshingMirrors = false;
+     wl_listener m_toplevelCaptureRequest{};
+     wl_listener m_rendererLost{};
+     wl_listener m_keyboardFocusChange{};
+diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
+index 3d9d5013..c3b2b1c7 100644
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -836,6 +836,8 @@ namespace umbriel {
+       for (const auto& output : m_outputs) {
+         (void)output->applyOutputState();
+       }
++      // A mirror resolved before its source's new state was applied.
++      refreshMirrors();
+       m_deferOutputManagerConfig = false;
+       for (const auto& output : m_outputs) {
+         if (output->desktopEnabled()) {
+@@ -2119,6 +2121,7 @@ namespace umbriel {
+       m_sessionLock->outputsChanged();
+     }
+     updateOutputManagerConfig();
++    refreshMirrors();
+     refreshSurfaceScales();
+   }
+ 
+@@ -2765,11 +2768,14 @@ namespace umbriel {
+       }
+     }
+ 
++    for (const auto& entry : m_outputs) {
++      entry->detachMirrorSource(output);
++    }
+     Output* fallback = nullptr;
+     for (const auto& entry : m_outputs) {
+       // Prefer a live monitor: rehoming windows onto a disabled one would
+-      // strand them off-screen.
+-      if (entry.get() != output && entry->wlr()->enabled) {
++      // strand them off-screen. A mirror is lit but has no desktop of its own.
++      if (entry.get() != output && entry->wlr()->enabled && !entry->mirroring()) {
+         fallback = entry.get();
+         break;
+       }
+@@ -2795,6 +2801,7 @@ namespace umbriel {
+       m_sessionLock->outputsChanged();
+     }
+     updateOutputManagerConfig();
++    refreshMirrors();
+     // Scratchpad and pinned views rehome without going through setWorkspace.
+     refreshSurfaceScales();
+   }
+@@ -3815,6 +3822,7 @@ namespace umbriel {
+     Server* self;
+     self = wl_container_of(listener, self, m_outputLayoutChange);
+     self->markDirty(Dirty::Backdrop);
++    self->updateMirrorGeometry();
+     // A neighbour appearing, moving, or resizing changes where every output's content clip has to sit, and the clip is
+     // refreshed from arrangeLayers.
+     for (const auto& output : self->m_outputs) {
+@@ -3907,6 +3915,25 @@ namespace umbriel {
+       }
+     }
+ 
++    // A mirror follows its config `mirror` key, not output management, which
++    // lists it as a disabled head. Leave it out of the transaction, so a client
++    // sending the whole layout back cannot switch the mirrored screen off.
++    size_t kept = 0;
++    for (size_t i = 0; i < statesLen; ++i) {
++      Output* output = outputFromWlr(states[i].output);
++      if (output != nullptr && output->mirroring()) {
++        kLog.debug("output management leaves mirror '{}' as configured", states[i].output->name);
++        wlr_output_state_finish(&states[i].base);
++        continue;
++      }
++      if (kept != i) {
++        states[kept] = states[i]; // moves ownership; slot i is past the new end and never finished again
++      }
++      ++kept;
++    }
++    statesLen = kept;
++    std::erase_if(requested, [](const RequestedHead& entry) { return entry.output->mirroring(); });
++
+     // Output management describes logical desktop membership, while DPMS is
+     // physical power. Keep an already sleeping logical output asleep. Its
+     // advertised backend properties remain available for complete client
+@@ -4216,6 +4243,10 @@ namespace umbriel {
+     if (commitAttempted) {
+       m_deferOutputManagerConfig = false;
+     }
++    if (ok && !testOnly) {
++      // A source this commit turned off hands its mirrors a desktop of their own, and back.
++      refreshMirrors();
++    }
+ 
+     if (!swapchainManagerFinished) {
+       wlr_output_swapchain_manager_finish(&swapchainManager);
+diff --git a/src/server/server_outputs.cpp b/src/server/server_outputs.cpp
+index c576f0fa..fa3e67b2 100644
+--- a/src/server/server_outputs.cpp
++++ b/src/server/server_outputs.cpp
+@@ -98,6 +98,26 @@ namespace umbriel {
+     }
+   }
+ 
++  void Server::refreshMirrors() {
++    if (m_refreshingMirrors) {
++      return;
++    }
++    m_refreshingMirrors = true;
++    for (const auto& output : m_outputs) {
++      if (output->mirrorStateStale()) {
++        (void)output->applyOutputState();
++      }
++    }
++    m_refreshingMirrors = false;
++    updateMirrorGeometry();
++  }
++
++  void Server::updateMirrorGeometry() {
++    for (const auto& output : m_outputs) {
++      output->updateMirrorGeometry();
++    }
++  }
++
+   void Server::refreshSurfaceScales() {
+     for (const auto& view : m_registry.all()) {
+       view->notifyOutputScale();
+diff --git a/umbrielfx/include/umbrielfx/types/wlr_scene.h b/umbrielfx/include/umbrielfx/types/wlr_scene.h
+index 35f7de93..006ddd13 100644
+--- a/umbrielfx/include/umbrielfx/types/wlr_scene.h
++++ b/umbrielfx/include/umbrielfx/types/wlr_scene.h
+@@ -417,6 +417,15 @@ struct wlr_scene_output {
+     bool hdr_white_point_active;
+     bool hdr_white_point_cursor_locked;
+     struct wl_listener output_destroy;
++    // Duplicate: draw this output's pointer copied from a mirrored source
++    // (wlr_scene_output_set_mirror_cursor). The box and texture are what the
++    // last update drew, so a move or shape change damages old and new.
++    struct wlr_output* mirror_cursor_source;
++    int mirror_source_lx, mirror_source_ly;
++    struct wl_listener mirror_source_destroy;
++    bool mirror_cursor_drawn;
++    struct wlr_box mirror_cursor_box;
++    const struct wlr_texture* mirror_cursor_texture;
+   } WLR_PRIVATE;
+ };
+ 
+@@ -1081,6 +1090,20 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output);
+  * Set the output's position in the scene-graph.
+  */
+ void wlr_scene_output_set_position(struct wlr_scene_output* scene_output, int lx, int ly);
++/**
++ * Duplicate: draw the pointer of `source` (an output whose layout box starts at
++ * source_lx, source_ly) on this scene output, scaled to it. This output shows
++ * that part of the scene through wlr_scene_output_set_position() but is not in
++ * the output layout, so wlr_cursor gives it no pointer of its own. NULL stops.
++ */
++void wlr_scene_output_set_mirror_cursor(
++    struct wlr_scene_output* scene_output, struct wlr_output* source, int source_lx, int source_ly
++);
++/**
++ * Damage the mirrored pointer's old and new place after the source pointer
++ * moved or changed shape. Returns true when a frame was scheduled.
++ */
++bool wlr_scene_output_update_mirror_cursor(struct wlr_scene_output* scene_output);
+ 
+ /**
+  * Enable or disable direct scanout attempts for this scene output.
+diff --git a/umbrielfx/types/scene/wlr_scene.c b/umbrielfx/types/scene/wlr_scene.c
+index d6517eb2..e9bc5001 100644
+--- a/umbrielfx/types/scene/wlr_scene.c
++++ b/umbrielfx/types/scene/wlr_scene.c
+@@ -5109,6 +5109,8 @@ struct wlr_scene_output* wlr_scene_output_create(struct wlr_scene* scene, struct
+   scene_output->output_destroy.notify = scene_output_handle_output_destroy;
+   wl_signal_add(&output->events.destroy, &scene_output->output_destroy);
+ 
++  wl_list_init(&scene_output->mirror_source_destroy.link);
++
+   scene_output_update_geometry(scene_output, false);
+ 
+   return scene_output;
+@@ -5149,6 +5151,7 @@ void wlr_scene_output_destroy(struct wlr_scene_output* scene_output) {
+   wl_list_remove(&scene_output->output_damage.link);
+   wl_list_remove(&scene_output->output_needs_frame.link);
+   wl_list_remove(&scene_output->output_destroy.link);
++  wl_list_remove(&scene_output->mirror_source_destroy.link);
+   if (scene_output->in_timeline != NULL) {
+     wlr_drm_syncobj_timeline_signal(scene_output->in_timeline, UINT64_MAX);
+     wlr_drm_syncobj_timeline_unref(scene_output->in_timeline);
+@@ -5185,6 +5188,121 @@ void wlr_scene_output_set_position(struct wlr_scene_output* scene_output, int lx
+   scene_output_update_geometry(scene_output, false);
+ }
+ 
++// Duplicate: where the source output's pointer lands on this scene output, in
++// this output's buffer coordinates. A wlr_output_cursor keeps its texture even
++// while it is on a hardware plane, and its x/y are the layout-local position
++// times the source scale (wlr_output_cursor_move), hotspot and size likewise.
++static bool scene_output_mirror_cursor(
++    struct wlr_scene_output* scene_output, struct wlr_output_cursor** cursor_out, struct wlr_box* box_out
++) {
++  struct wlr_output* source = scene_output->mirror_cursor_source;
++  struct wlr_output* output = scene_output->output;
++  if (source == NULL || !source->enabled || source->scale <= 0.0f || !output->enabled) {
++    return false;
++  }
++  struct wlr_output_cursor* cursor;
++  wl_list_for_each(cursor, &source->cursors, link) {
++    if (!cursor->enabled || !cursor->visible || cursor->texture == NULL) {
++      continue;
++    }
++    const double ratio = (double)output->scale / (double)source->scale;
++    const double lx = scene_output->mirror_source_lx + (cursor->x - cursor->hotspot_x) / source->scale;
++    const double ly = scene_output->mirror_source_ly + (cursor->y - cursor->hotspot_y) / source->scale;
++    struct wlr_box box = {
++        .x = (int)floor((lx - scene_output->x) * output->scale),
++        .y = (int)floor((ly - scene_output->y) * output->scale),
++        .width = (int)ceil(cursor->width * ratio),
++        .height = (int)ceil(cursor->height * ratio),
++    };
++    int width, height;
++    wlr_output_transformed_resolution(output, &width, &height);
++    wlr_box_transform(&box, &box, wlr_output_transform_invert(output->transform), width, height);
++    *cursor_out = cursor;
++    *box_out = box;
++    return true;
++  }
++  return false;
++}
++
++static void scene_output_render_mirror_cursor(
++    struct wlr_scene_output* scene_output, struct wlr_render_pass* render_pass, const pixman_region32_t* damage
++) {
++  struct wlr_output_cursor* cursor = NULL;
++  struct wlr_box box = {0};
++  if (!scene_output_mirror_cursor(scene_output, &cursor, &box)) {
++    return;
++  }
++  pixman_region32_t clip;
++  pixman_region32_init_rect(&clip, box.x, box.y, box.width, box.height);
++  pixman_region32_intersect(&clip, &clip, damage);
++  if (!pixman_region32_empty(&clip)) {
++    wlr_render_pass_add_texture(
++        render_pass,
++        &(struct wlr_render_texture_options){
++            .texture = cursor->texture,
++            .src_box = cursor->src_box,
++            .dst_box = box,
++            .clip = &clip,
++            .transform = scene_output->output->transform,
++            .filter_mode = WLR_SCALE_FILTER_BILINEAR,
++        }
++    );
++  }
++  pixman_region32_fini(&clip);
++}
++
++bool wlr_scene_output_update_mirror_cursor(struct wlr_scene_output* scene_output) {
++  struct wlr_output_cursor* cursor = NULL;
++  struct wlr_box box = {0};
++  const bool drawn = scene_output_mirror_cursor(scene_output, &cursor, &box);
++  const struct wlr_texture* texture = drawn ? cursor->texture : NULL;
++  if (drawn == scene_output->mirror_cursor_drawn
++      && (!drawn
++          || (wlr_box_equal(&box, &scene_output->mirror_cursor_box)
++              && texture == scene_output->mirror_cursor_texture))) {
++    return false;
++  }
++  // Two pixels of margin for the bilinear filter's reach.
++  pixman_region32_t damage;
++  pixman_region32_init(&damage);
++  if (scene_output->mirror_cursor_drawn) {
++    const struct wlr_box* old = &scene_output->mirror_cursor_box;
++    pixman_region32_union_rect(&damage, &damage, old->x - 2, old->y - 2, old->width + 4, old->height + 4);
++  }
++  if (drawn) {
++    pixman_region32_union_rect(&damage, &damage, box.x - 2, box.y - 2, box.width + 4, box.height + 4);
++  }
++  scene_output->mirror_cursor_drawn = drawn;
++  scene_output->mirror_cursor_box = box;
++  scene_output->mirror_cursor_texture = texture;
++  scene_output_damage(scene_output, &damage);
++  pixman_region32_fini(&damage);
++  return true;
++}
++
++static void scene_output_handle_mirror_source_destroy(struct wl_listener* listener, void* data) {
++  (void)data;
++  struct wlr_scene_output* scene_output = wl_container_of(listener, scene_output, mirror_source_destroy);
++  wlr_scene_output_set_mirror_cursor(scene_output, NULL, 0, 0);
++}
++
++void wlr_scene_output_set_mirror_cursor(
++    struct wlr_scene_output* scene_output, struct wlr_output* source, int source_lx, int source_ly
++) {
++  if (scene_output->mirror_cursor_source != source) {
++    wl_list_remove(&scene_output->mirror_source_destroy.link);
++    wl_list_init(&scene_output->mirror_source_destroy.link);
++    scene_output->mirror_cursor_source = source;
++    if (source != NULL) {
++      scene_output->mirror_source_destroy.notify = scene_output_handle_mirror_source_destroy;
++      wl_signal_add(&source->events.destroy, &scene_output->mirror_source_destroy);
++    }
++  }
++  scene_output->mirror_source_lx = source_lx;
++  scene_output->mirror_source_ly = source_ly;
++  wlr_scene_output_update_mirror_cursor(scene_output);
++}
++
+ void wlr_scene_output_set_direct_scanout_enabled(struct wlr_scene_output* scene_output, bool enabled) {
+   if (scene_output->direct_scanout_enabled == enabled) {
+     return;
+@@ -6577,6 +6695,7 @@ static bool scene_output_build_state(
+   if (!cursors_drawn) {
+     wlr_output_add_software_cursors_to_render_pass(output, render_pass, &render_data.damage);
+   }
++  scene_output_render_mirror_cursor(scene_output, render_pass, &render_data.damage);
+ 
+   if (blur_saved_pixels != NULL) {
+     // Render the saved pixels over the blur artifacts

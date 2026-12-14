@@ -311,6 +311,99 @@ class DisplayCycleTests(unittest.TestCase):
                 else:
                     os.environ["XDG_STATE_HOME"] = old
 
+    # --- Native Duplicate (umbriel-output-mirror.patch) -------------------------
+
+    ASUS = "ASUSTek COMPUTER INC VP327Q W2LMMU003887 "
+    TIANMA = "Tianma Microelectronics Ltd. TL160ADMP26 Unknown"
+
+    def native_outputs(self, mirroring: bool):
+        """IPC as the patched Umbriel reports it: every output carries "mirror";
+        a mirroring TV is powered but not enabled (no desktop of its own)."""
+        self.asus_external.update(name="DP-1", modes=self.asus_modes(), enabled=not mirroring,
+                                  mirror="eDP-1" if mirroring else None)
+        self.tianma_internal.update(enabled=True, mirror=None)
+        return [self.asus_external, self.tianma_internal]
+
+    def test_native_mirroring_is_detected_from_ipc(self):
+        self.assertTrue(cycle.native_mirroring_supported(self.native_outputs(False)))
+        self.assertFalse(cycle.native_mirroring_supported([{"name": "eDP-1", "enabled": True}]))
+        self.assertEqual(cycle.native_mirror_targets(self.native_outputs(True), "eDP-1"), ["DP-1"])
+
+    def test_native_duplicate_from_laptop_sets_mirror_on_every_section(self):
+        # USER 12-14 step: Laptop only, press F7 -> Duplicate, drawn by Umbriel itself.
+        outputs = self.native_outputs(False)
+        self.asus_external["enabled"] = False
+        before = {self.ASUS: {"scale": 1.25, "position": [0, 0], "enabled": False},
+                  "DP-1": {"scale": 1.25, "position": [0, 0]}}
+        action, sections, msg = cycle.calculate_next_state(outputs, lid_closed=False, existing_sections=before,
+                                                           native=True)
+        self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
+        for key in (self.ASUS, "DP-1"):
+            self.assertEqual(sections[key]["mirror"], "eDP-1")
+            self.assertEqual(sections[key]["mode"], "3840x2160@60")
+            self.assertEqual(sections[key]["scale"], 1.25)  # Umbriel picks the mirror's scale; Extend gets 1.25 back
+            self.assertNotIn("enabled", sections[key])
+        self.assertEqual(sections[self.TIANMA]["position"], [0, 0])
+        text = cycle.render_outputs_toml(sections)
+        self.assertIn('mirror = "eDP-1"', text)
+
+    def test_native_duplicate_reads_as_duplicate_then_goes_to_extend(self):
+        # Umbriel lists the mirroring TV as not enabled; it is still on, and the
+        # next F7 is Extend, with the mirror and the plugin's enabled = false gone.
+        outputs = self.native_outputs(True)
+        sections_in = {self.ASUS: {"scale": 1.25, "mode": "3840x2160@60", "mirror": "eDP-1", "enabled": False},
+                       "DP-1": {"scale": 1.25, "mirror": "eDP-1"}}
+        action, sections, msg = cycle.calculate_next_state(outputs, lid_closed=False,
+                                                           existing_sections=sections_in, native=True)
+        self.assertEqual((action, msg), ("apply", "Extend displays"))
+        for key in (self.ASUS, "DP-1"):
+            self.assertNotIn("mirror", sections[key])
+            self.assertNotIn("enabled", sections[key])
+
+    def test_native_duplicate_relayout_keeps_it(self):
+        action, _, _ = cycle.calculate_next_state(self.native_outputs(True), lid_closed=False,
+                                                  existing_sections={}, requested_mode="relayout", native=True)
+        self.assertEqual(action, "none")
+
+    def test_native_duplicate_lid_closed_goes_external_only(self):
+        action, sections, msg = cycle.calculate_next_state(self.native_outputs(True), lid_closed=True,
+                                                           existing_sections={self.ASUS: {"mirror": "eDP-1"}},
+                                                           requested_mode="relayout", native=True)
+        self.assertEqual(action, "apply")
+        self.assertIn("Laptop lid is closed", msg)
+        self.assertNotIn("mirror", sections[self.ASUS])
+        self.assertIs(sections[self.TIANMA].get("enabled"), False)
+
+    def test_native_mirror_should_stop(self):
+        outputs = self.native_outputs(True)
+        self.assertFalse(cycle.native_mirror_should_stop(outputs, "eDP-1", "DP-1"))
+        self.assertTrue(cycle.native_mirror_should_stop([self.tianma_internal], "eDP-1", "DP-1"))  # TV unplugged
+        self.tianma_internal["enabled"] = False
+        self.assertTrue(cycle.native_mirror_should_stop(outputs, "eDP-1", "DP-1"))  # laptop off
+        self.tianma_internal["enabled"] = True
+        self.asus_external["mirror"] = None
+        self.assertTrue(cycle.native_mirror_should_stop(outputs, "eDP-1", "DP-1"))  # mirror ended
+
+    def test_end_native_mirror_keeps_other_settings(self):
+        sections = {self.ASUS: {"scale": 1.25, "mirror": "eDP-1", "enabled": False, "position": [0, 0]},
+                    self.TIANMA: {"scale": 1.25, "enabled": False}}
+        out = cycle.end_native_mirror(sections, [self.ASUS, "DP-1"])
+        self.assertEqual(out[self.ASUS], {"scale": 1.25, "position": [0, 0]})
+        self.assertIs(out[self.TIANMA]["enabled"], False)  # not a TV section: untouched
+        self.assertIn("mirror", sections[self.ASUS])  # input left untouched
+
+    def test_native_struts_match_umbriels_cover_area(self):
+        # Umbriel's cover scale for 3840x2160 over the 2048x1280 laptop is 1.875,
+        # showing 2048x1152 at y 64: the same area duplicate_region keeps windows in.
+        laptop = {"logical_size": {"width": 2048, "height": 1280}, "position": {"x": 0, "y": 0},
+                  "usable_area": {"x": 0, "y": 42, "width": 2048, "height": 1238}}
+        region, struts = cycle.duplicate_region(laptop, 3840 / 2160)
+        cover = max(3840 / 2048, 2160 / 1280)
+        self.assertEqual(cover, 1.875)
+        shown_h = round(2160 / cover)
+        self.assertEqual(region, (0, (1280 - shown_h) // 2, 2048, shown_h))
+        self.assertEqual(struts, {"top": 22, "bottom": 64})
+
     def test_mirror_unit_names_are_valid(self):
         self.assertEqual(cycle.mirror_unit("HDMI-A-1"), "noctalia-display-mirror-HDMI-A-1")
         self.assertRegex(cycle.mirror_unit("weird name/1"), r"^[A-Za-z0-9_.-]+$")
