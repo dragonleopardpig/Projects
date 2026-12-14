@@ -98,7 +98,8 @@ let
   '';
   displayCycle = pkgs.writeShellApplication {
     name = "noctalia-display-cycle";
-    runtimeInputs = [ umbriel pkgs.python3 pkgs.libnotify pkgs.ddcutil pkgs.coreutils ];
+    # wl-mirror + systemd-run: F7 Duplicate (one supervised mirror unit per external screen).
+    runtimeInputs = [ umbriel pkgs.python3 pkgs.libnotify pkgs.ddcutil pkgs.coreutils pkgs.wl-mirror pkgs.systemd ];
     text = ''
       exec python3 ${./display-cycle.py} "$@"
     '';
@@ -1061,7 +1062,7 @@ PY
   # Includes are merged before this small entrypoint, in the order shown.
   userCompositorConfig = toml.generate "umbriel-user.toml" {
     include.files = [ compositorConfig ];
-    include.optional.files = [ "~/.config/umbriel/noctalia-shaders.toml" "~/.config/umbriel/kitty-blur.toml" "~/.config/umbriel/outputs.toml" "~/.config/umbriel/overrides.toml" ];
+    include.optional.files = [ "~/.config/umbriel/noctalia-shaders.toml" "~/.config/umbriel/kitty-blur.toml" "~/.config/umbriel/outputs.toml" "~/.config/umbriel/display-mirror.toml" "~/.config/umbriel/overrides.toml" ];
   };
   userCompositorService = pkgs.writeText "umbriel-user-config.conf" ''
     [Service]

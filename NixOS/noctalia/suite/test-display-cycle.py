@@ -61,7 +61,8 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertNotIn("enabled", sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"])
         self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 0])
 
-    def test_cycle_from_laptop_to_extend(self):
+    def test_cycle_from_laptop_to_duplicate(self):
+        # Win+P order: Laptop only -> Duplicate, laid out as Extend
         self.asus_external["enabled"] = False
         self.tianma_internal["enabled"] = True
         action, sections, msg = cycle.calculate_next_state(
@@ -69,13 +70,91 @@ class DisplayCycleTests(unittest.TestCase):
             lid_closed=False,
             existing_sections={},
         )
-        self.assertEqual(action, "apply")
-        self.assertEqual(msg, "Extend displays")
+        self.assertEqual(action, "duplicate")
+        self.assertEqual(msg, "Duplicate displays")
         self.assertNotIn("enabled", sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
         self.assertNotIn("enabled", sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"])
         self.assertEqual(sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]["position"], [0, 0])
         # External is 2160 / 1.25 = 1728 height, so internal is at [0, 1728]
         self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1728])
+
+    def test_cycle_from_duplicate_to_extend(self):
+        # Both screens on + a mirror running = Duplicate; next is Extend
+        self.asus_external["enabled"] = True
+        self.tianma_internal["enabled"] = True
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal],
+            lid_closed=False,
+            existing_sections={},
+            mirroring=True,
+        )
+        self.assertEqual((action, msg), ("apply", "Extend displays"))
+        self.assertNotIn("enabled", sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
+        self.assertNotIn("enabled", sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"])
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1728])
+
+    def test_explicit_duplicate_requested(self):
+        for req in ("duplicate", "mirror"):
+            action, _, msg = cycle.calculate_next_state(
+                [self.asus_external, self.tianma_internal],
+                lid_closed=False,
+                existing_sections={},
+                requested_mode=req,
+            )
+            self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
+
+    def test_duplicate_not_offered_with_lid_closed(self):
+        # Lid shut: the panel is off, so there is nothing to duplicate
+        self.asus_external["enabled"] = True
+        self.tianma_internal["enabled"] = True
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal],
+            lid_closed=True,
+            existing_sections={},
+            requested_mode="duplicate",
+            mirroring=True,
+        )
+        self.assertEqual(action, "apply")
+        self.assertIn("Laptop lid is closed", msg)
+        self.assertIs(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"].get("enabled"), False)
+
+    def test_relayout_keeps_duplicate(self):
+        self.asus_external["enabled"] = True
+        self.tianma_internal["enabled"] = True
+        action, _, _ = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal],
+            lid_closed=False,
+            existing_sections={},
+            requested_mode="relayout",
+            mirroring=True,
+        )
+        self.assertEqual(action, "none")
+
+    def test_render_mirror_rules(self):
+        rendered = cycle.render_mirror_rules(["HDMI-A-1", "DP-2"])
+        rules = cycle.tomllib.loads(rendered)["window_rule"]
+        self.assertEqual(len(rules), 2)
+        self.assertEqual(rules[0]["default_output"], "HDMI-A-1")
+        self.assertIs(rules[0]["default_focused"], False)
+        title_re = rules[0]["match"]["title"]
+        self.assertRegex(cycle.mirror_title("HDMI-A-1"), title_re)
+        self.assertNotRegex(cycle.mirror_title("HDMI-A-10"), title_re)
+        # Only regex metacharacters are escaped (Umbriel's Rust regex rejects "\ ")
+        self.assertEqual(title_re, "^Duplicate display on HDMI-A-1$")
+        self.assertEqual(cycle.regex_literal("a.b(c)"), r"a\.b\(c\)")
+        self.assertEqual(rules[1]["default_output"], "DP-2")
+
+    def test_mirror_should_stop(self):
+        on = lambda name: {"name": name, "enabled": True}
+        off = lambda name: {"name": name, "enabled": False}
+        self.assertFalse(cycle.mirror_should_stop([on("eDP-1"), on("HDMI-A-1")], "eDP-1", "HDMI-A-1"))
+        self.assertTrue(cycle.mirror_should_stop([on("eDP-1")], "eDP-1", "HDMI-A-1"))  # unplugged
+        self.assertTrue(cycle.mirror_should_stop([off("eDP-1"), on("HDMI-A-1")], "eDP-1", "HDMI-A-1"))  # lid shut
+        self.assertTrue(cycle.mirror_should_stop([], "eDP-1", "HDMI-A-1"))
+
+    def test_mirror_unit_names_are_valid(self):
+        self.assertEqual(cycle.mirror_unit("HDMI-A-1"), "noctalia-display-mirror-HDMI-A-1")
+        self.assertRegex(cycle.mirror_unit("weird name/1"), r"^[A-Za-z0-9_.-]+$")
 
     def test_cycle_from_extend_to_external(self):
         self.asus_external["enabled"] = True
@@ -137,7 +216,7 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertEqual(sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]["position"], [0, 0])
 
     def test_full_cycle_rotation_when_lid_open(self):
-        # External -> Laptop -> Extend -> External
+        # External -> Laptop -> Duplicate -> Extend -> External
         action, sections, msg = cycle.calculate_next_state(
             [self.asus_external, self.tianma_internal],
             lid_closed=False,
@@ -153,6 +232,18 @@ class DisplayCycleTests(unittest.TestCase):
             [self.asus_external, self.tianma_internal],
             lid_closed=False,
             existing_sections=sections,
+        )
+        self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
+        self.assertNotIn("enabled", sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
+        self.assertNotIn("enabled", sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"])
+
+        self.asus_external["enabled"] = True
+        self.tianma_internal["enabled"] = True
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal],
+            lid_closed=False,
+            existing_sections=sections,
+            mirroring=True,
         )
         self.assertEqual((action, msg), ("apply", "Extend displays"))
         self.assertNotIn("enabled", sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
