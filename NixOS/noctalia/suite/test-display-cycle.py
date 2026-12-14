@@ -163,16 +163,60 @@ class DisplayCycleTests(unittest.TestCase):
             {"width": 1440, "height": 900, "refresh_mhz": 59901},
         ]
 
-    def test_native_mode(self):
+    def test_highest_mode(self):
+        # USER 12-14: the TV at its highest resolution
         self.asus_external["modes"] = self.asus_modes()
-        self.assertEqual(cycle.native_mode(self.asus_external), "3840x2160@60")
+        self.assertEqual(cycle.highest_mode(self.asus_external), "3840x2160@60")
         tv = {"modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000, "preferred": True},
-                        {"width": 1920, "height": 1080, "refresh_mhz": 50000, "preferred": True},
-                        {"width": 3840, "height": 2160, "refresh_mhz": 30000}]}
-        self.assertEqual(cycle.native_mode(tv), "1920x1080@60")  # preferred, not merely largest
+                        {"width": 3840, "height": 2160, "refresh_mhz": 30000},
+                        {"width": 3840, "height": 2160, "refresh_mhz": 25000}]}
+        self.assertEqual(cycle.highest_mode(tv), "3840x2160@30")
         projector = {"modes": [{"width": 1280, "height": 800, "refresh_mhz": 59910}]}
-        self.assertEqual(cycle.native_mode(projector), "1280x800@59.91")
-        self.assertIsNone(cycle.native_mode({"modes": []}))
+        self.assertEqual(cycle.highest_mode(projector), "1280x800@59.91")
+        self.assertIsNone(cycle.highest_mode({"modes": []}))
+
+    def laptop_output(self, bar=42):
+        # eDP-1 as Umbriel reported it on 12-14 while duplicating: 42 px bar on top
+        return {"name": "eDP-1", "logical_size": {"width": 2560, "height": 1600},
+                "position": {"x": 640, "y": 2160},
+                "usable_area": {"x": 640, "y": 2160 + bar, "width": 2560, "height": 1600 - bar}}
+
+    def test_duplicate_region_16_9_tv(self):
+        # The TV shows a centred 2560x1440 of the panel; windows tile inside it
+        region, struts = cycle.duplicate_region(self.laptop_output(), 3840 / 2160)
+        self.assertEqual(region, (0, 80, 2560, 1440))
+        self.assertEqual(struts, {"top": 38, "bottom": 80})  # the bar already holds 42 of the top 80
+        self.assertEqual(cycle.region_spec(self.laptop_output(), region), "640,2240 2560x1440")
+
+    def test_local_region_follows_the_screen(self):
+        # 12-14: the umbriel-displays plugin moved eDP-1 from x 0 to x 640 after
+        # Duplicate's reload, so the global region is made where the screen is.
+        area = cycle.parse_local_region("0,80,2560,1440")
+        self.assertEqual(area, (0, 80, 2560, 1440))
+        moved = self.laptop_output()
+        moved["position"] = {"x": 0, "y": 2160}
+        self.assertEqual(cycle.region_spec(moved, area), "0,2240 2560x1440")
+        self.assertEqual(cycle.region_spec(self.laptop_output(), area), "640,2240 2560x1440")
+        self.assertIsNone(cycle.parse_local_region("640,2240 2560x1440"))
+        self.assertIsNone(cycle.parse_local_region(None))
+
+    def test_duplicate_region_other_shapes(self):
+        laptop = self.laptop_output()
+        self.assertEqual(cycle.duplicate_region(laptop, 1920 / 1200), ((0, 0, 2560, 1600), {}))  # 16:10: whole panel
+        region, struts = cycle.duplicate_region(laptop, 1024 / 768)  # 4:3 projector: bars to the sides
+        self.assertEqual(region, (213, 0, 2133, 1600))
+        self.assertEqual(struts, {"left": 213, "right": 214})
+        region, struts = cycle.duplicate_region(self.laptop_output(bar=0), 16 / 9)  # no bar
+        self.assertEqual(struts, {"top": 80, "bottom": 80})
+        region, struts = cycle.duplicate_region(self.laptop_output(bar=100), 16 / 9)  # bar taller than the strip
+        self.assertEqual(struts, {"bottom": 80})
+
+    def test_mirror_rules_carry_the_struts(self):
+        text = cycle.render_mirror_rules(["DP-1"], {"top": 38, "bottom": 80})
+        parsed = cycle.tomllib.loads(text)
+        self.assertEqual(parsed["layout"]["struts"], {"top": 38, "bottom": 80})
+        self.assertEqual(parsed["window_rule"][0]["default_output"], "DP-1")
+        self.assertNotIn("layout", cycle.tomllib.loads(cycle.render_mirror_rules([])))
 
     def test_duplicate_runs_external_native_at_scale_1(self):
         # USER 12-14: Duplicate is for a TV/projector; a non-native mode (1680x1050
