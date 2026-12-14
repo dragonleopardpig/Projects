@@ -176,6 +176,14 @@ def tv_sections(path: Path) -> dict:
     return {k: v for k, v in data.items() if k != LAPTOP}
 
 
+def side_by_side(o: dict) -> bool:
+    """The user's arrangement: TV on the laptop's left, tops level, so the
+    pointer crosses at the laptop's left edge."""
+    tv, lap = o[TV], o[LAPTOP]
+    return (tv["enabled"] and lap["enabled"] and tv["position"]["y"] == lap["position"]["y"]
+            and tv["position"]["x"] + tv["logical_size"]["width"] == lap["position"]["x"])
+
+
 def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     print("0. Laptop only, TV plugged in")
     umbriel("output-create", TV, "3840x2160")
@@ -219,6 +227,14 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     check("watcher stopped", not cycle.running_mirror_units())
     check("nothing saved left", not cycle.read_saved_settings())
 
+    print("3b. In Extend the user drags the TV to the laptop's left (arrangement window)")
+    secs = cycle.read_outputs_toml(str(outputs_toml))
+    tv_key = next(iter(tv_sections(outputs_toml)))
+    secs[tv_key]["position"], secs[LAPTOP]["position"] = [0, 0], [3072, 0]
+    outputs_toml.write_text(cycle.render_outputs_toml(secs))
+    umbriel("msg", "config-reload")
+    check("TV left of the laptop", side_by_side(outputs()))
+
     print("4. F7 -> External only, 5. F7 -> Laptop only")
     f7(cycle)
     o = outputs()
@@ -226,6 +242,14 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     f7(cycle)
     o = outputs()
     check("Laptop only", not o[TV]["enabled"] and o[LAPTOP]["enabled"] and o[TV].get("mirror") is None)
+
+    print("5b. F7 -> Duplicate, F7 -> Extend: the TV is back on the laptop's left")
+    f7(cycle)
+    check("mirroring", outputs()[TV].get("mirror") == LAPTOP)
+    f7(cycle)
+    check("Extend keeps the user's arrangement", side_by_side(outputs()), outputs())
+    f7(cycle)
+    f7(cycle)  # External only -> Laptop only
 
     print("6. F7 -> Duplicate, then the TV is unplugged")
     f7(cycle)
@@ -242,6 +266,7 @@ def play(cycle, outputs_toml: Path, rules_toml: Path, log: Path) -> int:
     o = outputs()
     check("TV comes back as a screen, not dark, not mirroring",
           o[TV]["enabled"] and o[TV].get("mirror") is None, o[TV])
+    check("...and where the user arranged it (left of the laptop)", side_by_side(o), o)
 
     print("8. Duplicate, then the lid closes (relayout)")
     f7(cycle, "duplicate")

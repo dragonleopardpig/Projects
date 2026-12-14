@@ -404,6 +404,70 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertEqual(region, (0, (1280 - shown_h) // 2, 2048, shown_h))
         self.assertEqual(struts, {"top": 22, "bottom": 64})
 
+    # --- Extend keeps the user's arrangement (USER 12-14) ---------------------
+
+    def extend_outputs(self, asus_xy, laptop_xy):
+        self.asus_external.update(enabled=True, position={"x": asus_xy[0], "y": asus_xy[1]})
+        self.tianma_internal.update(enabled=True, position={"x": laptop_xy[0], "y": laptop_xy[1]})
+        return [self.asus_external, self.tianma_internal]
+
+    def test_current_extend_layout_only_in_extend(self):
+        outputs = self.extend_outputs((0, 0), (3072, 0))  # TV dragged left of the laptop
+        self.assertEqual(cycle.current_extend_layout(outputs), {self.ASUS: [0, 0], self.TIANMA: [3072, 0]})
+        self.tianma_internal["enabled"] = False  # External only: nothing to keep
+        self.assertIsNone(cycle.current_extend_layout(outputs))
+        self.tianma_internal["enabled"] = True
+        self.asus_external.update(enabled=False, mirror="eDP-1")  # native Duplicate
+        self.assertIsNone(cycle.current_extend_layout(outputs))
+        self.assertIsNone(cycle.current_extend_layout([self.tianma_internal]))
+
+    def test_extend_uses_the_users_arrangement(self):
+        # User's steps: in Extend, drag the TV to the laptop's left in the
+        # arrangement window; F7 round to Extend again -> the TV is still left.
+        layout = {self.ASUS: [0, 0], self.TIANMA: [3072, 0]}
+        self.asus_external["enabled"] = True
+        self.tianma_internal["enabled"] = True
+        action, sections, msg = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections={},
+            requested_mode="extend", extend_layout=layout)
+        self.assertEqual((action, msg), ("apply", "Extend displays"))
+        self.assertEqual(sections[self.ASUS]["position"], [0, 0])
+        self.assertEqual(sections[self.TIANMA]["position"], [3072, 0])
+
+    def test_extend_default_without_an_arrangement_or_for_other_screens(self):
+        other = {"VST VST 0x00000001": [0, 0], self.TIANMA: [1920, 0]}  # another TV's layout
+        for layout in (None, other):
+            _, sections, _ = cycle.calculate_next_state(
+                [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections={},
+                requested_mode="extend", extend_layout=layout)
+            self.assertEqual(sections[self.ASUS]["position"], [0, 0])
+            self.assertEqual(sections[self.TIANMA]["position"], [0, 1728])  # TV above the laptop
+
+    def test_arrangement_does_not_change_duplicate(self):
+        layout = {self.ASUS: [0, 0], self.TIANMA: [3072, 0]}
+        _, sections, _ = cycle.calculate_next_state(
+            [self.asus_external, self.tianma_internal], lid_closed=False, existing_sections={},
+            requested_mode="duplicate", native=False, extend_layout=layout)
+        self.assertEqual(sections[self.TIANMA]["position"], [0, 2160])
+
+    def test_extend_layouts_file_per_set_of_screens(self):
+        with tempfile.TemporaryDirectory() as state:
+            old = os.environ.get("XDG_STATE_HOME")
+            os.environ["XDG_STATE_HOME"] = state
+            try:
+                outputs = self.extend_outputs((0, 0), (3072, 0))
+                cycle.remember_extend_layout(outputs)
+                key = cycle.screens_key(outputs)
+                self.assertEqual(cycle.read_extend_layouts()[key][self.TIANMA], [3072, 0])
+                cycle.remember_extend_layout(self.extend_outputs((2048, 0), (0, 0)))  # moved to the right
+                self.assertEqual(cycle.read_extend_layouts()[key][self.ASUS], [2048, 0])
+                self.assertNotEqual(key, cycle.screens_key([self.tianma_internal]))
+            finally:
+                if old is None:
+                    os.environ.pop("XDG_STATE_HOME", None)
+                else:
+                    os.environ["XDG_STATE_HOME"] = old
+
     def test_mirror_unit_names_are_valid(self):
         self.assertEqual(cycle.mirror_unit("HDMI-A-1"), "noctalia-display-mirror-HDMI-A-1")
         self.assertRegex(cycle.mirror_unit("weird name/1"), r"^[A-Za-z0-9_.-]+$")

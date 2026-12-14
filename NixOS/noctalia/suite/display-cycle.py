@@ -280,6 +280,55 @@ def write_saved_settings(saved: dict[str, dict]) -> None:
     os.replace(tmp_name, path)
 
 
+def extend_layouts_path() -> str:
+    return os.path.join(os.path.dirname(saved_settings_path()), "extend-layouts.json")
+
+
+def screens_key(outputs: list[dict]) -> str:
+    """One key per set of connected screens (laptop alone with the ASUS, with a TV, ...)."""
+    return "\n".join(sorted(get_identity_key(o, outputs) for o in outputs))
+
+
+def current_extend_layout(outputs: list[dict]) -> dict[str, list[int]] | None:
+    """Where each screen sits now, if this is Extend: two or more screens, each
+    a desktop of its own.  Arranged by the user in the Displays arrangement
+    window (right-click the bar's Displays button), or F7's default."""
+    if len(outputs) < 2 or not all(o.get("enabled") and not o.get("mirror") for o in outputs):
+        return None
+    layout = {}
+    for o in outputs:
+        pos = o.get("position") or {}
+        layout[get_identity_key(o, outputs)] = [int(pos.get("x", 0)), int(pos.get("y", 0))]
+    return layout
+
+
+def read_extend_layouts() -> dict[str, dict[str, list[int]]]:
+    try:
+        with open(extend_layouts_path(), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_extend_layout(outputs: list[dict]) -> None:
+    """Keep the Extend arrangement on screen now for when F7 comes back to Extend."""
+    layout = current_extend_layout(outputs)
+    if layout is None:
+        return
+    layouts = read_extend_layouts()
+    key = screens_key(outputs)
+    if layouts.get(key) == layout:
+        return
+    layouts[key] = layout
+    path = extend_layouts_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=os.path.dirname(path), suffix=".tmp", delete=False) as f:
+        json.dump(layouts, f, indent=1)
+        tmp_name = f.name
+    os.replace(tmp_name, path)
+
+
 def outputs_toml_path() -> str:
     config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
     return os.path.join(config_home, "umbriel", "outputs.toml")
@@ -302,10 +351,12 @@ def clear_duplicate_layout() -> bool:
     return write_validated(mirror_rules_path(), render_mirror_rules([]))
 
 
-def restore_after_screen_loss(target: str, native_keys: list[str] | None = None) -> None:
+def restore_after_screen_loss(target: str, native_keys: list[str] | None = None,
+                              layout: dict[str, list[int]] | None = None) -> None:
     """Supervisor side: a mirrored screen went away, so put its own mode back
-    (and, native, end its `mirror`), and give the laptop its whole screen
-    again once no other mirror is left."""
+    (and, native, end its `mirror`; with `layout`, the screens' Extend
+    arrangement, so the TV plugged in again lands where the user put it), and
+    give the laptop its whole screen again once no other mirror is left."""
     lock = acquire_lock(wait_s=10.0)
     if lock is None:
         return
@@ -317,6 +368,8 @@ def restore_after_screen_loss(target: str, native_keys: list[str] | None = None)
         restored = restore_saved_settings(read_outputs_toml(path), mine)
         if native_keys:
             restored = end_native_mirror(restored, native_keys)
+        for key, xy in (layout or {}).items():
+            restored.setdefault(key, {})["position"] = list(xy)
         if write_validated(path, render_outputs_toml(restored)):
             write_saved_settings({k: e for k, e in saved.items() if k not in mine})
             changed = True
@@ -367,14 +420,20 @@ def mirror_watch(source: str, target: str, keys: list[str]) -> int:
     the TV's mode, its sections (`keys` in outputs.toml) and the laptop's
     struts back when the TV is unplugged or the laptop screen goes off."""
     watcher = subprocess.Popen(["umbriel", "subscribe", "outputs"], stdout=subprocess.PIPE, text=True)
+    layout = None
     try:
         for line in watcher.stdout:
             try:
                 outputs = json.loads(line).get("data")
             except (ValueError, AttributeError):
                 continue
-            if isinstance(outputs, list) and native_mirror_should_stop(outputs, source, target):
-                restore_after_screen_loss(target, native_keys=keys)
+            if not isinstance(outputs, list):
+                continue
+            if layout is None:
+                # While both screens are here: their Extend arrangement, if any.
+                layout = read_extend_layouts().get(screens_key(outputs), {})
+            if native_mirror_should_stop(outputs, source, target):
+                restore_after_screen_loss(target, native_keys=keys, layout=layout)
                 return 0
     finally:
         watcher.terminate()
@@ -671,6 +730,7 @@ def calculate_next_state(
     internal_on_secondary_gpu: bool = False,
     mirroring: bool = False,
     native: bool = False,
+    extend_layout: dict[str, list[int]] | None = None,
 ) -> tuple[str, dict[str, dict], str]:
     """Calculate the action, new sections dict, and user-facing message.
 
@@ -679,6 +739,8 @@ def calculate_next_state(
     one shows as an external screen with "mirror" set.  The action is
     "duplicate" for Duplicate.  `native`: the running Umbriel mirrors by
     itself, so Duplicate sets `mirror` instead of laying out as Extend.
+    `extend_layout`: the user's own Extend arrangement for these screens
+    (remember_extend_layout); without one Extend puts the TV above the laptop.
     """
     if not outputs:
         return "none", {}, ""
@@ -813,6 +875,14 @@ def calculate_next_state(
             w = extra_ext.get("modes", [{}])[0].get("width", 1920)
             current_x += int(round(w / scale))
 
+        # The user's arrangement for these screens, if they made one (USER 12-14:
+        # choose which edge the pointer crosses).  The umbriel-displays plugin
+        # then packs it edge to edge again, so only its rows and order matter.
+        keys = [get_identity_key(o, outputs) for o in outputs]
+        if target_mode == "extend" and extend_layout and all(k in extend_layout for k in keys):
+            for key in keys:
+                new_sections[key]["position"] = list(extend_layout[key])
+
         if target_mode == "duplicate":
             if native:
                 apply_native_duplicate(internal, externals, outputs, new_sections)
@@ -913,6 +983,9 @@ def main() -> None:
     native_targets = native_mirror_targets(outputs, internal["name"]) if internal else []
     duplicating = mirroring or bool(native_targets)
     saved = read_saved_settings()
+    if not duplicating:
+        # Leaving Extend (F7, lid, login): keep its arrangement for next time.
+        remember_extend_layout(outputs)
 
     def reload_with(sections: dict[str, dict]) -> bool:
         if not write_validated(outputs_path, render_outputs_toml(sections)):
@@ -939,6 +1012,7 @@ def main() -> None:
             internal_on_secondary_gpu=internal_secondary,
             mirroring=mirroring,
             native=native,
+            extend_layout=read_extend_layouts().get(screens_key(outputs)),
         )
 
     action, new_sections, message = next_state(existing_sections)
