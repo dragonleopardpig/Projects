@@ -11,11 +11,15 @@ an unplug would land full-screen on the laptop panel, showing that panel on
 itself.  A window rule per external screen (MIRROR_RULES_FILE, an optional
 include of config.toml) puts each mirror on its screen without taking focus;
 wl-mirror's own --fullscreen-output is ignored by Umbriel, which full-screens
-a new window on the focused output.  While duplicating, each external screen
-runs its sharpest mode with the laptop panel's shape (USER 12-14: "same shape
-on external"), so the mirror fills it; the mode and scale it had before are
-kept in $XDG_STATE_HOME/noctalia-display-cycle/duplicate-modes.json and put
-back when Duplicate ends (next F7, lid closed, unplug, or a stale file).
+a new window on the focused output.  Duplicate is for showing the laptop on a
+TV or projector (USER 12-14), so the laptop stays the real desktop and each
+external screen runs its NATIVE mode at scale 1: the mirror is then drawn 1:1
+on the screen's own pixels and fitted (side bars on a 16:9 screen, none on a
+16:10 projector).  A non-native mode the panel's shape was tried first and
+left text blurry: the screen stretches it, on top of the mirror's resize.
+The mode and scale each external had before are kept in
+$XDG_STATE_HOME/noctalia-display-cycle/duplicate-modes.json and put back
+when Duplicate ends (next F7, lid closed, unplug, or a stale file).
 """
 
 import fcntl
@@ -78,12 +82,14 @@ def current_size(output: dict) -> tuple[int, int]:
     return m.get("width", 0), m.get("height", 0)
 
 
-def aspect_match_mode(output: dict, ratio: float) -> str | None:
-    """The output's largest mode with the given width/height ratio, as Umbriel's "WxH@Hz"."""
+def native_mode(output: dict) -> str | None:
+    """The output's native mode (largest preferred one, fastest refresh), as Umbriel's "WxH@Hz"."""
+    modes = output.get("modes", [])
+    candidates = [m for m in modes if m.get("preferred")] or modes
     best = None
-    for m in output.get("modes", []):
+    for m in candidates:
         w, h = m.get("width", 0), m.get("height", 0)
-        if not w or not h or abs(w / h - ratio) > 0.01:
+        if not w or not h:
             continue
         rank = (w * h, m.get("refresh_mhz", 0))
         if best is None or rank > best[0]:
@@ -99,28 +105,21 @@ def aspect_match_mode(output: dict, ratio: float) -> str | None:
 
 def apply_duplicate_modes(internal: dict, externals: list[dict], all_outputs: list[dict],
                           sections: dict[str, dict]) -> None:
-    """Give each external screen the laptop panel's shape for Duplicate (USER 12-14).
+    """Each external screen at its native mode and scale 1 for Duplicate (USER 12-14).
 
-    The panel has one mode (2560x1600, 16:10); a 16:9 monitor has no such mode,
-    so each external goes to its sharpest mode of the same shape (ASUS VP327Q:
-    1680x1050) at scale 1, and the mirror fills it.  An external without one
-    keeps its mode (picture fitted, side bars).  Positions follow the new sizes.
+    The mirror then lands 1:1 on the screen's own pixels: the sharpest a TV or
+    projector can show the laptop.  Positions follow the new sizes.
     """
-    iw, ih = current_size(internal)
-    if not iw or not ih:
-        return
     x, first_height = 0, None
     for o in externals:
         keys = output_section_keys(o, all_outputs, sections)
-        sec = sections[keys[0]]
-        mode = aspect_match_mode(o, iw / ih)
+        mode = native_mode(o)
         if mode:
             w, h = (int(v) for v in mode.split("@")[0].split("x"))
             changes = {"mode": mode, "scale": 1.0, "position": [x, 0]}
         else:
-            scale = sec.get("scale", o.get("scale") or get_default_scale(o))
-            w, h = (int(round(v / scale)) for v in current_size(o))
-            changes = {"position": [x, 0]}
+            w, h = current_size(o)
+            changes = {"scale": 1.0, "position": [x, 0]}
         for key in keys:
             sections[key].update(changes)
         x += w
@@ -147,7 +146,7 @@ def duplicate_saved_settings(externals: list[dict], all_outputs: list[dict],
     for o in externals:
         for key in output_section_keys(o, all_outputs, after):
             old, new = before.get(key, {}), after.get(key, {})
-            if "mode" in new and new.get("mode") != old.get("mode"):
+            if new.get("mode") != old.get("mode") or new.get("scale") != old.get("scale"):
                 saved[key] = {"output": o["name"], "mode": old.get("mode"), "scale": old.get("scale")}
     return saved
 

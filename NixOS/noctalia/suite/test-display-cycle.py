@@ -75,8 +75,9 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertNotIn("enabled", sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "])
         self.assertNotIn("enabled", sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"])
         self.assertEqual(sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]["position"], [0, 0])
-        # External is 2160 / 1.25 = 1728 height, so internal is at [0, 1728]
-        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1728])
+        # External at its native 3840x2160 and scale 1, so internal is at [0, 2160]
+        self.assertEqual(sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]["scale"], 1.0)
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 2160])
 
     def test_cycle_from_duplicate_to_extend(self):
         # Both screens on + a mirror running = Duplicate; next is Extend
@@ -162,15 +163,20 @@ class DisplayCycleTests(unittest.TestCase):
             {"width": 1440, "height": 900, "refresh_mhz": 59901},
         ]
 
-    def test_aspect_match_mode(self):
+    def test_native_mode(self):
         self.asus_external["modes"] = self.asus_modes()
-        self.assertEqual(cycle.aspect_match_mode(self.asus_external, 2560 / 1600), "1680x1050@59.954")
-        self.assertEqual(cycle.aspect_match_mode(self.asus_external, 16 / 9), "3840x2160@60")
-        vst = {"modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000}]}
-        self.assertIsNone(cycle.aspect_match_mode(vst, 2560 / 1600))
+        self.assertEqual(cycle.native_mode(self.asus_external), "3840x2160@60")
+        tv = {"modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000, "preferred": True},
+                        {"width": 1920, "height": 1080, "refresh_mhz": 50000, "preferred": True},
+                        {"width": 3840, "height": 2160, "refresh_mhz": 30000}]}
+        self.assertEqual(cycle.native_mode(tv), "1920x1080@60")  # preferred, not merely largest
+        projector = {"modes": [{"width": 1280, "height": 800, "refresh_mhz": 59910}]}
+        self.assertEqual(cycle.native_mode(projector), "1280x800@59.91")
+        self.assertIsNone(cycle.native_mode({"modes": []}))
 
-    def test_duplicate_gives_external_the_laptop_shape(self):
-        # USER 12-14: same shape on the external, so the mirror fills it
+    def test_duplicate_runs_external_native_at_scale_1(self):
+        # USER 12-14: Duplicate is for a TV/projector; a non-native mode (1680x1050
+        # on the 4K ASUS) was blurry, so the external runs native at scale 1.
         self.asus_external["modes"] = self.asus_modes()
         self.asus_external["enabled"] = False
         self.tianma_internal["enabled"] = True
@@ -180,8 +186,8 @@ class DisplayCycleTests(unittest.TestCase):
         )
         self.assertEqual((action, msg), ("duplicate", "Duplicate displays"))
         asus = sections["ASUSTek COMPUTER INC VP327Q W2LMMU003887 "]
-        self.assertEqual((asus["mode"], asus["scale"], asus["position"]), ("1680x1050@59.954", 1.0, [0, 0]))
-        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1050])
+        self.assertEqual((asus["mode"], asus["scale"], asus["position"]), ("3840x2160@60", 1.0, [0, 0]))
+        self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 2160])
 
         saved = cycle.duplicate_saved_settings([self.asus_external], [self.asus_external, self.tianma_internal],
                                                before, sections)
@@ -214,7 +220,7 @@ class DisplayCycleTests(unittest.TestCase):
         )
         self.assertEqual(action, "duplicate")
         for key in (asus_key, "DP-1"):
-            self.assertEqual((sections[key]["mode"], sections[key]["scale"]), ("1680x1050@59.954", 1.0))
+            self.assertEqual((sections[key]["mode"], sections[key]["scale"]), ("3840x2160@60", 1.0))
         saved = cycle.duplicate_saved_settings([self.asus_external], [self.asus_external, self.tianma_internal],
                                                before, sections)
         self.assertEqual(set(saved), {asus_key, "DP-1"})
@@ -224,12 +230,12 @@ class DisplayCycleTests(unittest.TestCase):
             self.assertEqual(restored[key]["scale"], 1.25)
 
     def test_restore_puts_back_a_previous_mode(self):
-        sections = {"K": {"mode": "1680x1050@59.954", "scale": 1.0, "position": [0, 0]}}
+        sections = {"K": {"mode": "1920x1080@60", "scale": 1.0, "position": [0, 0]}}
         restored = cycle.restore_saved_settings(sections, {"K": {"output": "DP-1", "mode": "3840x2160@60", "scale": 1.5}})
         self.assertEqual(restored["K"], {"mode": "3840x2160@60", "scale": 1.5, "position": [0, 0]})
-        self.assertEqual(sections["K"]["mode"], "1680x1050@59.954")  # input left untouched
+        self.assertEqual(sections["K"]["mode"], "1920x1080@60")  # input left untouched
 
-    def test_duplicate_without_matching_mode_keeps_external_mode(self):
+    def test_duplicate_on_a_1080p_tv(self):
         vst = {"name": "HDMI-A-1", "config_name": "VST VST 0x00000001", "enabled": True, "scale": 1.0,
                "modes": [{"width": 1920, "height": 1080, "refresh_mhz": 60000, "preferred": True, "current": True}]}
         self.tianma_internal["enabled"] = True
@@ -237,8 +243,13 @@ class DisplayCycleTests(unittest.TestCase):
             [vst, self.tianma_internal], lid_closed=False, existing_sections={}, requested_mode="duplicate",
         )
         self.assertEqual(action, "duplicate")
-        self.assertNotIn("mode", sections["VST VST 0x00000001"])
+        self.assertEqual((sections["VST VST 0x00000001"]["mode"], sections["VST VST 0x00000001"]["scale"]),
+                         ("1920x1080@60", 1.0))
         self.assertEqual(sections["Tianma Microelectronics Ltd. TL160ADMP26 Unknown"]["position"], [0, 1080])
+        # Nothing to restore for a screen that already ran this way except the explicit mode
+        saved = cycle.duplicate_saved_settings([vst], [vst, self.tianma_internal],
+                                               {"VST VST 0x00000001": {"scale": 1.0}}, sections)
+        self.assertEqual(saved, {"VST VST 0x00000001": {"output": "HDMI-A-1", "mode": None, "scale": 1.0}})
 
     def test_saved_settings_file_round_trip(self):
         with tempfile.TemporaryDirectory() as state:
