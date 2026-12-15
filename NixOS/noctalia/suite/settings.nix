@@ -1,6 +1,6 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
 let
-  barStart = [ "launcher" "workspaces" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
+  barStart = [ "launcher" "workspaces" "luciole" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
   barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "umbriel-shaders" "kitty-control" "screen-toolkit" "kill-window" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
@@ -239,6 +239,14 @@ in
       scale = 1.25;
     };
     workspaces = { color = barAccents.aquamarine; labels_only_when_occupied = true; hide_when_empty = true; };
+    luciole = {
+      type = "custom_button";
+      custom_image = lucioleIcon;
+      custom_image_colorize = false;
+      tooltip = "Luciole file manager · Super+L";
+      color = barAccents.marigold;
+      actions.left = "exec ${lucioleCommand}";
+    };
     taskbar = { only_active_workspace = true; taskbar_max_width = 280; };
     active_window = { display = "text_only"; max_length = 800; title_scroll = "none"; show_empty_label = false; };
     media = { color = barAccents.mint; hide_when_no_media = true; hide_artist = true; max_length = 100; };

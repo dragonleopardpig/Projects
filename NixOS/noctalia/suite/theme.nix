@@ -89,6 +89,7 @@ in {
     gold = "#FFC86B/#6E562E";
     paleGold = "#FFE4A0/#6E6245";
     teal = "#20B9B9/#0E5050";
+    marigold = "#FFAA44/#6E491D";
   };
   fontConfig = pkgs.writeText "olo-neon-fonts.conf" ''
     <?xml version="1.0"?>

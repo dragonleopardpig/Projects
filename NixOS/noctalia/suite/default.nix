@@ -1,4 +1,4 @@
-{ pkgs, shell, pluginInputs }:
+{ pkgs, shell, pluginInputs, luciole }:
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
@@ -1009,6 +1009,8 @@ PY
     yaziReloadCommand = "${pkgs.yazi}/bin/ya emit-to 0 app:theme >/dev/null 2>&1 || true";
     inherit barLogos;
     launcherIcon = "${pkgs.nixos-icons}/share/icons/hicolor/scalable/apps/nix-snowflake-white.svg";
+    lucioleIcon = "${luciole}/share/icons/hicolor/scalable/apps/dev.noctalia.luciole.svg";
+    lucioleCommand = lib.getExe luciole;
     killWindowCommand = lib.getExe killWindow;
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";
     displayOrientationCommand = lib.getExe displayOrientation;

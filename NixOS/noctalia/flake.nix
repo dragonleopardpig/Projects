@@ -54,7 +54,7 @@
           ./suite/calendar-lunar-overlay.patch
         ];
       });
-      suite = import ./suite { inherit pkgs shell pluginInputs; };
+      suite = import ./suite { inherit pkgs shell pluginInputs; luciole = luciole.packages.${system}.default; };
     in {
       packages.${system} = {
         default = suite.suiteSession;
