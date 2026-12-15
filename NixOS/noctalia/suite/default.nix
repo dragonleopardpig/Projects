@@ -1054,7 +1054,7 @@ PY
     stopRecordingCommand = lib.getExe stopRecording;
     screenshotSeriesCommand = lib.getExe screenshotSeries;
     killWindowCommand = lib.getExe killWindow;
-    agentCommand = "${lib.getExe agentStatus} run";
+    agentCommand = "${lib.getExe agentStatus} run --continue";
     lockCommand = lib.getExe lockAndBlank;
     kittyBlurCommand = lib.getExe kittyBlur;
     volumeStepCommand = lib.getExe volumeStep;
