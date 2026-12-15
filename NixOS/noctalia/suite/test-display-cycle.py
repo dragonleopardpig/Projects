@@ -390,6 +390,24 @@ class DisplayCycleTests(unittest.TestCase):
         self.assertTrue(cycle.native_mirror_should_stop([self.tianma_internal], "DP-1", "eDP-1"))  # unplugged
         self.assertEqual(cycle.mirror_section_keys(outputs, {}), {"DP-1": {"eDP-1": [self.TIANMA]}})
 
+    def test_tv_mode_comes_back_only_when_no_screen_shows_the_tv(self):
+        outputs = self.tv_main_outputs()
+        second = {"name": "HDMI-A-2", "enabled": False, "mirror": "DP-1"}
+        both = [*outputs, second]
+        # The second external unplugged: the laptop still shows the TV, so the TV keeps its mode.
+        self.assertFalse(cycle.native_mirror_source_done(outputs, "DP-1", "HDMI-A-2"))
+        # The laptop's mirror stops while the second external still shows the TV.
+        self.tianma_internal["mirror"] = None
+        self.assertFalse(cycle.native_mirror_source_done(both, "DP-1", "eDP-1"))
+        # The last mirror stops: the TV's own mode comes back.
+        self.assertTrue(cycle.native_mirror_source_done(outputs, "DP-1", "eDP-1"))
+        # The TV unplugged or off: its mode comes back whatever still mirrors it.
+        self.tianma_internal["mirror"] = "DP-1"
+        self.assertTrue(cycle.native_mirror_source_done([self.tianma_internal, second], "DP-1", "eDP-1"))
+        tv = next(o for o in both if o["name"] == "DP-1")
+        tv["enabled"] = False
+        self.assertTrue(cycle.native_mirror_source_done(both, "DP-1", "HDMI-A-2"))
+
     def test_native_duplicate_reads_as_duplicate_then_goes_to_extend(self):
         # Umbriel lists the mirroring TV as not enabled; it is still on, and the
         # next F7 is Extend, with the mirror and the plugin's enabled = false gone.

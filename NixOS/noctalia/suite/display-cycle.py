@@ -418,6 +418,17 @@ def native_mirror_should_stop(outputs: list[dict], source: str, target: str) -> 
     return not src or not src.get("enabled") or not tgt or tgt.get("mirror") != source
 
 
+def native_mirror_source_done(outputs: list[dict], source: str, target: str) -> bool:
+    """True when the TV's own mode should come back as this mirror stops: the
+    TV is gone or off, or no other screen still shows it.  With the laptop and
+    a second external both mirroring the TV, unplugging the second external
+    must leave the TV in its Duplicate mode (and its saved mode kept)."""
+    src = next((o for o in outputs if o.get("name") == source), None)
+    if not src or not src.get("enabled"):
+        return True
+    return not [t for t in native_mirror_targets(outputs, source) if t != target]
+
+
 def end_native_mirror(sections: dict[str, dict], keys: list[str]) -> dict[str, dict]:
     """Drop `mirror` from the TV's sections, and the `enabled = false` that the
     umbriel-displays plugin writes for a screen with no desktop of its own: a
@@ -450,7 +461,8 @@ def mirror_watch(source: str, target: str, keys: list[str]) -> int:
                 # While both screens are here: their Extend arrangement, if any.
                 layout = read_extend_layouts().get(screens_key(outputs), {})
             if native_mirror_should_stop(outputs, source, target):
-                restore_after_screen_loss(target, native_keys=keys, layout=layout, source=source)
+                tv = source if native_mirror_source_done(outputs, source, target) else None
+                restore_after_screen_loss(target, native_keys=keys, layout=layout, source=tv)
                 return 0
     finally:
         watcher.terminate()
