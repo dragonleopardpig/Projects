@@ -3994,6 +3994,11 @@ in
         source "$HOME/.config/kitty/shell-env.sh"
       fi
 
+      # Load local Gemini API key if present (kept outside Nix store and git)
+      if [ -f "$HOME/.config/secrets/gemini.env" ]; then
+        source "$HOME/.config/secrets/gemini.env"
+      fi
+
       # ble.sh: fish-like autosuggestions, syntax highlighting, menu completion.
       # Source --noattach early; attach on first prompt so starship / direnv /
       # kitty integration (all appended later in bashrc) finish setup first.
