@@ -77,6 +77,7 @@
         lunarCalendar = suite.lunarCalendarCheck;
         syncSettings = suite.syncSettingsCheck;
         agentStatus = suite.agentStatusCheck;
+        agentOpen = suite.agentOpenCheck;
         gpuStatus = suite.gpuStatusCheck;
         rsyncStatus = suite.rsyncStatusCheck;
         rsyncStatusPlugin = suite.rsyncStatusPluginCheck;

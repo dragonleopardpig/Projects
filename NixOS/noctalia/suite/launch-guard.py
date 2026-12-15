@@ -6,7 +6,7 @@ that dies on start (GParted's "pkexec must be setuid root", a missing binary, a 
 never appears.  `shell.launch_apps_custom_command = "launch-guard $CMD"` routes every launch
 through here: the app runs with its output kept (last lines only, in memory), and when it
 exits with an error a report is written and a notification offers to hand it to the AI agent,
-which opens in the agent scratchpad with the report as its first prompt.
+which opens an agent window with the report as its first prompt.
 
 Quiet exits: 0, and deaths by SIGHUP/SIGINT/SIGKILL/SIGTERM (the user or the session closed
 it).  Environment (set by the Nix wrapper; overridable for tests):
@@ -139,7 +139,7 @@ def ask_agent(prompt: str) -> None:
         return
     terminal = os.environ.get("LAUNCH_GUARD_TERMINAL", "kitty")
     workdir = os.environ.get("LAUNCH_GUARD_WORKDIR") or str(Path.home() / "Projects")
-    # kitty-agent: Umbriel puts the window in the agent scratchpad (Mod+C).
+    # kitty-agent: the class Super+A looks for, so Super+A goes to this window too.
     subprocess.Popen(
         [terminal, "--class", "kitty-agent", "-d", workdir, "-e", agent, "run", "-i", prompt],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

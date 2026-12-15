@@ -21,9 +21,8 @@ The existing Hyprland bindings in `home.nix` are the source for these bindings.
 | Super+L | Luciole file manager |
 | Super+T | Trident Optics |
 | Ctrl+Super+T | Toggle terminal scratchpad |
-| Super+A | Toggle Antigravity AI agent scratchpad |
-| Click AI/status widget | Toggle the same agent scratchpad; Working/Waiting/Done/Error follow lifecycle hooks |
-| Super+Shift+C | Pop/detach AI agent scratchpad into regular workspace window |
+| Super+A | Open the Antigravity agent (agy) in a tiled window, or go to the one already open; closing it ends agy, the next open resumes the conversation (`--continue`) |
+| Click AI/status widget | The same as Super+A; Working/Waiting/Done/Error follow lifecycle hooks |
 | Super+V | Toggle Pavucontrol scratchpad |
 | Super+X | Toggle Xed scratchpad |
 

@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
     reports = list((root / "reports").iterdir())
     assert len(reports) == 1 and "pkexec must be setuid root" in reports[0].read_text()
 
-    # Failure, "Ask agent" chosen: agent scratchpad terminal with the report as prompt.
+    # Failure, "Ask agent" chosen: agent terminal with the report as prompt.
     assert launch("sh", "-c", "echo boom; exit 3", action="agent") == 3
     log = calls.read_text()
     assert "term --class kitty-agent -d " + str(root) + " -e /fake/agent-status run -i " in log, log

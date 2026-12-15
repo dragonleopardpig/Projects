@@ -1,4 +1,4 @@
-{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentCommand, kittyBlurCommand, volumeStepCommand }:
+{ lib, pkgs, shellCommand, terminalCommand, dark, neon, displayCycleCommand, stopRecordingCommand, screenshotSeriesCommand, killWindowCommand, lockCommand, agentOpenCommand, kittyBlurCommand, volumeStepCommand }:
 let
   spawn = cmd: { action = "spawn:${cmd}"; repeat = false; };
   capture = cmd: (spawn cmd) // { allow_when_inhibited = true; };
@@ -115,8 +115,8 @@ in {
     "Mod+Tab" = "window-focus-previous";
     "Mod+Ctrl+T" = "scratchpad-toggle:terminal";
     "Mod+C" = spawn "google-chrome-stable";
-    "Mod+A" = "scratchpad-toggle:agent";
-    "Mod+Shift+C" = "window-toggle-scratchpad:agent";
+    # agy in an ordinary tiled window, or the one already open (suite/agent-open.sh).
+    "Mod+A" = spawn agentOpenCommand;
     "Mod+V" = "scratchpad-toggle:volume";
     "Mod+X" = "scratchpad-toggle:notepad";
     "Mod+Ctrl+A" = spawn "noctalia msg config-reload";
@@ -156,7 +156,6 @@ in {
   ]) (lib.range 1 9));
   scratchpad = [
     { name = "terminal"; spawn_when_empty = "kitty --class kitty-dropterm"; }
-    { name = "agent"; spawn_when_empty = "kitty --class kitty-agent -d ~/Projects -e ${agentCommand}"; }
     { name = "volume"; spawn_when_empty = "pavucontrol"; }
     { name = "notepad"; spawn_when_empty = "xed --name notepad --standalone"; }
   ];
@@ -167,7 +166,6 @@ in {
     { match.title = "^Save Screenshot As$"; default_pinned = true; default_focused = true; }
     { match.app_id = "^dev.noctalia.Noctalia$"; default_floating = true; default_floating_size_px = { width = 1020; height = 900; }; }
     { match.app_id = "^kitty-dropterm$"; default_scratchpad = "terminal"; default_floating_size_px = { width = 1400; height = 800; }; }
-    { match.app_id = "^kitty-agent$"; default_scratchpad = "agent"; default_floating_size_px = { width = 1200; height = 850; }; }
     { match.app_id = "^(org.pulseaudio.pavucontrol|pavucontrol)$"; default_scratchpad = "volume"; default_floating_size_px = { width = 650; height = 850; }; }
     { match.app_id = "^notepad$"; default_scratchpad = "notepad"; default_floating_size_px = { width = 960; height = 950; }; }
     { match.app_id = "^(io\\.github\\.winapps\\.Settings|yad)$"; default_floating = true; default_maximize = false; }

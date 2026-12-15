@@ -98,10 +98,13 @@ restarts and rebuilds. From a terminal:
 
 ## Desktop agent
 
-The **AI** widget beside the workspaces toggles the same Antigravity scratchpad
-as **Super+A**. It shows **Working**, **Waiting** (a question needs an answer),
-**Done** or **Error**, in its own colour (Waiting and Error stand out). The agent retains fully
-automatic tool permissions. **Super+Shift+C** detaches its window as before.
+The **AI** widget beside the workspaces does what **Super+A** does: it opens the
+Antigravity agent (agy) in an ordinary tiled window, or goes to the one already open,
+on whatever workspace it is (`agent-open.sh`). There is no hide: closing the window ends
+agy, and the next open runs `agy --continue`, which resumes the same conversation. It
+shows **Working**, **Waiting** (a question needs an answer), **Done** or **Error**, in
+its own colour (Waiting and Error stand out). The agent retains fully automatic tool
+permissions.
 
 Antigravity's global lifecycle hooks in `~/.gemini/config/hooks.json` call
 `~/.local/bin/noctalia-agent-status`. The bridge handles simultaneous conversations

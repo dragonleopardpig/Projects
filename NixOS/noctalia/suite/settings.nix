@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, agentOpenCommand, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "luciole" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -295,7 +295,7 @@ in
       color = barAccents.teal;
       actions.left = "plugin noctalia/screen_recorder:service all toggle";
     };
-    agent-status = { type = "local/agent-status:bar"; color = barAccents.candyPink; actions.left = "exec umbriel msg scratchpad-toggle:agent"; };
+    agent-status = { type = "local/agent-status:bar"; color = barAccents.candyPink; actions.left = "exec ${agentOpenCommand}"; };
     # ALWAYS-ON MODE (modules/always-on-umbriel.nix): a local plugin (plugins/always-on), so
     # its cup / infinity and tooltip change in place; a left click switches it.
     always-on = { type = "local/always-on:bar"; color = barAccents.neonLime; actions.left = "exec /run/current-system/sw/bin/always-on-toggle"; };
