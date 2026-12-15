@@ -423,11 +423,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797322741,
-        "narHash": "sha256-KddHssAKy/PyMfk1M2FpQLI48KR9rlfiF8GgbUl2Dhw=",
+        "lastModified": 1797324391,
+        "narHash": "sha256-Rx/HPmZy+6snJmOTKSvP43yxN84gbwzvdsIL0KKj5K0=",
         "owner": "dragonleopardpig",
         "repo": "noctalia-agent-status",
-        "rev": "3204975c453c00d1d84f23f31c56c3daa012e944",
+        "rev": "4012d5fd4b114346da866e9502d287e17f09d108",
         "type": "github"
       },
       "original": {
