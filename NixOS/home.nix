@@ -3726,6 +3726,8 @@ in
       osc = false;
       osd-bar = false;
       load-context-menu = false;
+      loop-file = "inf";
+      keep-open = true;
     };
 
     scriptOpts.uosc = {
@@ -3741,12 +3743,13 @@ in
         "space"
         "<!idle>prev"
         "<video,audio>command:replay_5:seek -5 exact?Back 5 seconds"
-        "<!idle>play-pause"
+        "<!idle+!eof-reached>play-pause"
+        "<!idle+eof-reached>command:replay:script-binding replay/play-pause?Replay (Space)"
         "<video,audio>command:forward_5:seek 5 exact?Forward 5 seconds"
         "<!idle>next"
+        "<!idle>loop-file?Loop clip (Shift+L)"
         "space"
         "<video,audio>speed"
-        "<!idle>loop-file"
         "<video>command:photo_camera:async screenshot?Screenshot (s)"
         "fullscreen"
       ];
@@ -3761,8 +3764,13 @@ in
     extraInput = ''
       MBTN_RIGHT script-binding uosc/menu
       MENU script-binding uosc/menu
+      SPACE script-binding replay/play-pause
+      PLAY script-binding replay/play-pause
+      PLAYPAUSE script-binding replay/play-pause
       Ctrl+o script-binding uosc/open-file         #! Browse files
       Ctrl+l script-binding uosc/playlist          #! Playlist
+      L cycle-values loop-file inf no              #! Loop clip
+      # seek 0 absolute+exact; set pause no        #! Restart clip
       # script-binding uosc/show-in-directory      #! Show in folder
       # script-binding uosc/chapters               #! Chapters
       # script-binding uosc/subtitles              #! Subtitles
@@ -3772,13 +3780,24 @@ in
       # frame-back-step                           #! Playback > Previous frame
       # frame-step                                #! Playback > Next frame
       # ab-loop                                   #! Playback > Set or clear A–B loop
-      # cycle-values loop-file inf no             #! Playback > Loop file
       # set speed 1                               #! Playback > Reset speed
       # async screenshot                          #! Screenshot
       DEL script-binding uosc/toggle-ui            #! Toggle controls
       # script-binding uosc/keybinds               #! Keyboard shortcuts
     '';
   };
+
+  # With keep-open, unpausing at the end just pauses again on the last frame.
+  xdg.configFile."mpv/scripts/replay.lua".text = ''
+    mp.add_key_binding(nil, "play-pause", function()
+      if mp.get_property_bool("eof-reached") then
+        mp.commandv("seek", 0, "absolute+exact")
+        mp.set_property_bool("pause", false)
+      else
+        mp.commandv("cycle", "pause")
+      end
+    end)
+  '';
 
   # basic configuration of git, please change to your own
   programs.git = {
