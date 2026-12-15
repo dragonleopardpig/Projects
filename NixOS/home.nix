@@ -3713,12 +3713,72 @@ in
     gobject-introspection
     poppler-utils
     wf-recorder
-    mpv
     mpvpaper
     gnome-disk-utility
     xdg-desktop-portal-gtk
     nwg-drawer
   ];
+
+  programs.mpv = {
+    enable = true;
+    scripts = with pkgs.mpvScripts; [ uosc thumbfast ];
+    config = {
+      osc = false;
+      osd-bar = false;
+      load-context-menu = false;
+    };
+
+    scriptOpts.uosc = {
+      controls_persistency = "idle";
+      time_precision = 1;
+      controls = lib.concatStringsSep "," [
+        "menu"
+        "command:folder_open:script-binding uosc/open-file?Browse files (Ctrl+O)"
+        "playlist"
+        "<video,audio>subtitles"
+        "<has_audio>audio"
+        "<has_chapter>chapters"
+        "space"
+        "<!idle>prev"
+        "<video,audio>command:replay_5:seek -5 exact?Back 5 seconds"
+        "<!idle>play-pause"
+        "<video,audio>command:forward_5:seek 5 exact?Forward 5 seconds"
+        "<!idle>next"
+        "space"
+        "<video,audio>speed"
+        "<!idle>loop-file"
+        "<video>command:photo_camera:async screenshot?Screenshot (s)"
+        "fullscreen"
+      ];
+    };
+    scriptOpts.thumbfast = {
+      max_width = 256;
+      max_height = 160;
+      quit_after_inactivity = 30;
+    };
+
+    # uosc reads #! labels in input.conf to build the right-click menu.
+    extraInput = ''
+      MBTN_RIGHT script-binding uosc/menu
+      MENU script-binding uosc/menu
+      Ctrl+o script-binding uosc/open-file         #! Browse files
+      Ctrl+l script-binding uosc/playlist          #! Playlist
+      # script-binding uosc/show-in-directory      #! Show in folder
+      # script-binding uosc/chapters               #! Chapters
+      # script-binding uosc/subtitles              #! Subtitles
+      # script-binding uosc/audio                  #! Audio tracks
+      # script-binding uosc/audio-device           #! Audio output
+      # script-binding uosc/stream-quality         #! Stream quality
+      # frame-back-step                           #! Playback > Previous frame
+      # frame-step                                #! Playback > Next frame
+      # ab-loop                                   #! Playback > Set or clear A–B loop
+      # cycle-values loop-file inf no             #! Playback > Loop file
+      # set speed 1                               #! Playback > Reset speed
+      # async screenshot                          #! Screenshot
+      DEL script-binding uosc/toggle-ui            #! Toggle controls
+      # script-binding uosc/keybinds               #! Keyboard shortcuts
+    '';
+  };
 
   # basic configuration of git, please change to your own
   programs.git = {
@@ -3795,14 +3855,15 @@ in
 
   xdg.configFile."kitty/open-actions.conf".text = let
     videoExtensions = "mp4, m4v, mkv, webm, mov, avi, mpeg, mpg, ogv, wmv, flv, m2ts, 3gp";
+    mpv = lib.getExe config.programs.mpv.finalPackage;
   in ''
     protocol http, https
     ext ${videoExtensions}
-    action launch --type=background ${pkgs.mpv}/bin/mpv -- $URL
+    action launch --type=background ${mpv} -- $URL
 
     protocol file
     ext ${videoExtensions}
-    action launch --type=background ${pkgs.mpv}/bin/mpv -- $FILE_PATH
+    action launch --type=background ${mpv} -- $FILE_PATH
   '';
 
   programs.kitty = {
