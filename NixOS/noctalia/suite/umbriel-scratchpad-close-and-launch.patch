@@ -1,0 +1,103 @@
+Scratchpads: hide a pad when its last window closes; only its own spawn_when_empty joins it.
+
+Upstream leaves a pad open and empty when its last window closes, and an open pad is the
+launch destination of its output: every `spawn:` (Super+Q kitty), every launch from a
+scratchpad window and every launch from a layer-shell launcher (Noctalia's bar or
+launcher) joins it, floating and shown over every workspace.  With this suite's
+scratchpad backdrop (dim 0, no blur) the open empty pad cannot be seen.  So after agy
+(the agent pad) exits, the next Super+Q kitty floated in the agent pad instead of tiling,
+and the next agy click or Super+A only closed the invisible pad -- a second click was
+needed to launch it.  The same held for the terminal, volume and notepad pads.
+
+- ScratchpadManager::remove: a visible pad whose last window closes hides, unless a
+  launch it is still waiting for (spawn_when_empty) is pending.
+- Server::spawn / trackActivationToken: only the token of a pad's own spawn_when_empty
+  records the pad as launch destination.  Other launches open on the workspace.  Windows
+  still join pads through default_scratchpad rules, window-move-to-scratchpad and
+  dialogs following their parent.
+
+diff --git a/src/server/server.cpp b/src/server/server.cpp
+index bc60e77..6984d77 100644
+--- a/src/server/server.cpp
++++ b/src/server/server.cpp
+@@ -1530,7 +1530,10 @@ namespace umbriel {
+     if (withActivationToken && m_xdgActivation != nullptr) {
+       launchToken = wlr_xdg_activation_token_v1_create(m_xdgActivation);
+       if (launchToken != nullptr) {
+-        trackActivationToken(launchToken, true);
++        // Only a pad's own spawn_when_empty launch joins the open pad; other launches open on the workspace.
++        const bool joinsScratchpad =
++            description != nullptr && std::string_view(description) == "scratchpad.spawn_when_empty";
++        trackActivationToken(launchToken, true, joinsScratchpad);
+         const char* name = wlr_xdg_activation_token_v1_get_name(launchToken);
+         if (name != nullptr) {
+           launchTokenName = name;
+diff --git a/src/server/server.h b/src/server/server.h
+index cc39208..96b886a 100644
+--- a/src/server/server.h
++++ b/src/server/server.h
+@@ -601,7 +601,7 @@ namespace umbriel {
+     static void onDisplacedRestoreIdle(void* data);
+     static void onSuspensionSyncIdle(void* data);
+ 
+-    void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued);
++    void trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued, bool joinsScratchpad = false);
+     void assignLaunchOriginFromEnvironment(View& view);
+     bool claimLaunchOrigin(View& view, wlr_xdg_activation_token_v1* token);
+ 
+diff --git a/src/server/server_events.cpp b/src/server/server_events.cpp
+index c3b2b1c..8367e94 100644
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -1696,7 +1696,7 @@ namespace umbriel {
+     );
+   }
+ 
+-  void Server::trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued) {
++  void Server::trackActivationToken(wlr_xdg_activation_token_v1* token, bool compositorIssued, bool joinsScratchpad) {
+     auto* watch = new ActivationTokenWatch();
+     watch->server = this;
+     watch->createdAt = std::chrono::steady_clock::now();
+@@ -1711,13 +1711,13 @@ namespace umbriel {
+     if (compositorIssued) {
+       if (Output* output = outputFromWlr(preferredOutput()); output != nullptr && output->workspaceGroup() != nullptr) {
+         launchWorkspace = output->workspaceGroup()->active();
+-        if (m_scratchpadManager != nullptr) {
++        if (m_scratchpadManager != nullptr && joinsScratchpad) {
+           watch->launchScratchpad = m_scratchpadManager->activeOn(output);
+         }
+       }
+     } else if (watch->inputBacked) {
+       if (View* source = viewForSurface(*this, token->surface); source != nullptr) {
+-        if (m_scratchpadManager != nullptr) {
++        if (m_scratchpadManager != nullptr && joinsScratchpad) {
+           watch->launchScratchpad = m_scratchpadManager->nameFor(source);
+         }
+         launchWorkspace = source->workspace();
+@@ -1731,7 +1731,7 @@ namespace umbriel {
+           source != nullptr && source->output() != nullptr && source->output()->workspaceGroup() != nullptr
+       ) {
+         launchWorkspace = source->output()->workspaceGroup()->active();
+-        if (m_scratchpadManager != nullptr) {
++        if (m_scratchpadManager != nullptr && joinsScratchpad) {
+           watch->launchScratchpad = m_scratchpadManager->activeOn(source->output());
+         }
+       }
+diff --git a/src/workspace/scratchpad.cpp b/src/workspace/scratchpad.cpp
+index ed60abb..ba67b25 100644
+--- a/src/workspace/scratchpad.cpp
++++ b/src/workspace/scratchpad.cpp
+@@ -1311,8 +1311,11 @@ namespace umbriel {
+     const bool wasSolo = scratchpad != nullptr && scratchpad->solo == view;
+     std::erase(m_hidingViews, view);
+     m_entries.erase(iterator);
+-    // Without its shown window, a pad showing one window hides rather than revealing all the others.
+-    if (scratchpad != nullptr && wasSolo && scratchpad->visible) {
++    // Without its shown window, a pad showing one window hides rather than revealing all the others. A pad whose last
++    // window closed hides too: left open and empty it shows nothing without a backdrop, yet it stays the launch
++    // destination and the next toggle only closes it. A launch it is still waiting for keeps it open.
++    const bool awaitingLaunch = scratchpad != nullptr && scratchpad->pendingSpawn && scratchpad->pendingSpawn->live();
++    if (scratchpad != nullptr && scratchpad->visible && (wasSolo || (!hasEntries(name) && !awaitingLaunch))) {
+       setVisible(name, false);
+     }
+   }

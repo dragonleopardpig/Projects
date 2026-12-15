@@ -29,6 +29,9 @@ let
       ./umbriel-validate-json.patch
       # Native output mirroring for F7 Duplicate: [output.X] mirror = "eDP-1".
       ./umbriel-output-mirror.patch
+      # A pad hides when its last window closes; only its own spawn_when_empty joins it, so
+      # Super+Q and other launches tile on the workspace while the agent pad is open.
+      ./umbriel-scratchpad-close-and-launch.patch
     ];
   });
   lockAndBlank = pkgs.writeShellApplication {
