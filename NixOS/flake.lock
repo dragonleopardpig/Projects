@@ -241,11 +241,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797328786,
-        "narHash": "sha256-Cf+CVNTD+wOhV8Syzb40+jTmLRLHd9rjse5N/9R/GD8=",
+        "lastModified": 1797339925,
+        "narHash": "sha256-Hl/HVP/rkiS3/7MZcuv8DICou6dKfOEjOSYvTTZUTeI=",
         "owner": "dragonleopardpig",
         "repo": "luciole",
-        "rev": "3d50cdb1e4af43d4343619a2b354a7c456a6fb21",
+        "rev": "cd91e5604796397057646049daf3378afcfbd4f3",
         "type": "github"
       },
       "original": {
