@@ -172,11 +172,33 @@ def container_state():
     raise ValueError("Could not check the Windows container. No forced shutdown was performed.")
 
 
+def umbriel_socket():
+    # Launchers can inherit UMBRIEL_SOCKET from a temporary, headless session.
+    # Bind window queries and focus actions to the GUI's own Wayland display.
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    display = os.environ.get("WAYLAND_DISPLAY")
+    if runtime and display:
+        path = Path(runtime) / f"umbriel-{display}.sock"
+        if path.is_socket():
+            return str(path)
+    override = os.environ.get("UMBRIEL_SOCKET")
+    if override and Path(override).is_socket():
+        return override
+    return None
+
+
+def umbriel(*arguments):
+    return subprocess.run(
+        ["umbriel", *arguments], capture_output=True, text=True, timeout=5,
+        env={**os.environ, "UMBRIEL_SOCKET": umbriel_socket() or ""},
+    )
+
+
 def desktop_backend():
     # Both compositors can be installed. Only the active session's IPC socket
     # identifies which one can inspect and focus the Windows viewer.
     desktops = os.environ.get("XDG_CURRENT_DESKTOP", "").lower().split(":")
-    if os.environ.get("UMBRIEL_SOCKET") and shutil.which("umbriel") and (
+    if umbriel_socket() and shutil.which("umbriel") and (
         "umbriel" in desktops or desktops == [""]
     ):
         return "umbriel"
@@ -189,7 +211,7 @@ def desktop_backend():
 
 def windows_viewers():
     if desktop_backend() == "umbriel":
-        result = subprocess.run(["umbriel", "windows", "--json"], capture_output=True, text=True, timeout=5)
+        result = umbriel("windows", "--json")
         if result.returncode != 0:
             raise ValueError("Could not check the existing Windows viewer. No additional viewer was opened.")
         return [client for client in json.loads(result.stdout) if client.get("app_id") == "Microsoft Windows"]
@@ -204,9 +226,7 @@ def focus_windows(viewer, fullscreen):
         identifier = viewer["id"]
         if not re.fullmatch(r"[0-9a-fA-F]+", identifier):
             raise ValueError("The existing Windows viewer has an invalid window identifier.")
-        inventory = subprocess.run(
-            ["umbriel", "workspaces", "--json"], capture_output=True, text=True, timeout=5,
-        )
+        inventory = umbriel("workspaces", "--json")
         if inventory.returncode != 0:
             raise ValueError("Could not locate the Windows viewer's workspace.")
         workspace = next((item for item in json.loads(inventory.stdout)
@@ -215,16 +235,10 @@ def focus_windows(viewer, fullscreen):
             raise ValueError("The Windows viewer's workspace no longer exists. Try opening it again.")
         # Umbriel's window-focus selects a window within its own workspace;
         # that workspace may still be hidden. Reveal it on its output first.
-        switched = subprocess.run(
-            ["umbriel", "msg", f"workspace-switch:{workspace['index']}/{workspace['output']}"],
-            capture_output=True, text=True, timeout=5,
-        )
+        switched = umbriel("msg", f"workspace-switch:{workspace['index']}/{workspace['output']}")
         if switched.returncode != 0:
             raise ValueError("Could not show the Windows viewer's workspace.")
-        focused = subprocess.run(
-            ["umbriel", "msg", f"window-focus:{identifier}"],
-            capture_output=True, text=True, timeout=5,
-        )
+        focused = umbriel("msg", f"window-focus:{identifier}")
         if focused.returncode != 0:
             raise ValueError("Could not focus the Windows viewer.")
         # Query the state after focusing: another window's fullscreen state
@@ -235,10 +249,7 @@ def focus_windows(viewer, fullscreen):
         if not current.get("visible"):
             raise ValueError("Windows is connected, but its workspace is not visible on an enabled display.")
         if bool(current.get("fullscreen")) != fullscreen:
-            changed = subprocess.run(
-                ["umbriel", "msg", "window-toggle-fullscreen"],
-                capture_output=True, text=True, timeout=5,
-            )
+            changed = umbriel("msg", "window-toggle-fullscreen")
             if changed.returncode != 0:
                 raise ValueError("Could not apply fullscreen to the Windows viewer.")
         return
@@ -257,6 +268,18 @@ def focus_windows(viewer, fullscreen):
         raise ValueError("Could not apply fullscreen to the Windows viewer.")
 
 
+def start_viewer(environment):
+    # winapps cleans dead FreeRDP PID files, resumes a paused VM and boots
+    # a stopped one. Always go through it, including on a connection retry.
+    LAUNCH_LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(LAUNCH_LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w") as output:
+        os.fchmod(descriptor, 0o600)
+        return subprocess.Popen(
+            ["winapps", "windows"], stdout=output, stderr=output, start_new_session=True, env=environment,
+        )
+
+
 def open_windows(fullscreen=None, report=None, selection=None):
     if report is None:
         report = lambda message: None
@@ -270,6 +293,7 @@ def open_windows(fullscreen=None, report=None, selection=None):
     amount, processors, desktop_scale, fullscreen = validate_settings(*selection)
     backend = desktop_backend()
     managed_desktop = backend is not None
+    stale_viewers = set()
     if managed_desktop:
         viewers = windows_viewers()
         if viewers:
@@ -283,11 +307,12 @@ def open_windows(fullscreen=None, report=None, selection=None):
             if state in ("running", "paused"):
                 focus_windows(viewers[0], fullscreen)
                 return "Windows viewer is ready. Reused the existing connection without closing apps."
-    LAUNCH_LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(LAUNCH_LOG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.chmod(LAUNCH_LOG, 0o600)
+            # A disconnected viewer may still be on screen after QEMU exits.
+            stale_viewers = {viewer.get("id") or viewer.get("address") for viewer in viewers}
     environment = os.environ.copy()
-    # In the pinned Umbriel, an X11 viewer mapped with FreeRDP's /f can be
+    if backend == "umbriel":
+        environment["UMBRIEL_SOCKET"] = umbriel_socket() or ""
+    # In the pinned Umbriel, a viewer mapped with FreeRDP's /f can be
     # marked fullscreen/visible while only the wallpaper is rendered. Map it
     # normally first; focus_windows applies compositor fullscreen afterward.
     client_fullscreen = fullscreen and backend != "umbriel"
@@ -295,20 +320,27 @@ def open_windows(fullscreen=None, report=None, selection=None):
         WINAPPS_RAM_SIZE=f"{amount}G", WINAPPS_CPU_CORES=str(processors),
         WINAPPS_DESKTOP_SCALE=str(desktop_scale), WINAPPS_FULLSCREEN=str(int(client_fullscreen)),
     )
-    with os.fdopen(descriptor, "w") as output:
-        process = subprocess.Popen(
-            ["winapps", "windows"], stdout=output, stderr=output, start_new_session=True, env=environment,
-        )
+    process = start_viewer(environment)
     if not managed_desktop:
         return "Windows viewer launch requested."
     started = time.monotonic()
+    retried = False
     while True:
-        viewers = windows_viewers()
+        viewers = [viewer for viewer in windows_viewers()
+                   if (viewer.get("id") or viewer.get("address")) not in stale_viewers]
         if viewers:
             focus_windows(viewers[0], fullscreen)
             return "Windows viewer is ready."
         result = process.poll()
         if result is not None:
+            # WinApps propagates the client's signal exit status. Retry a
+            # killed client or a closed RDP port once, never a rejected login.
+            if not retried and result in (-9, -15, 137, 143, 13) and time.monotonic() - started < VIEWER_TIMEOUT - 3:
+                report("Windows viewer was interrupted. Reconnecting…")
+                time.sleep(3)
+                retried = True
+                process = start_viewer(environment)
+                continue
             raise ValueError(
                 f"Windows viewer exited before opening (status {result}). Windows was not stopped.\n"
                 f"Connection details: {VIEWER_LOG}\nLauncher details: {LAUNCH_LOG}"

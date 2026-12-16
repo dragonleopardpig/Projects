@@ -48,16 +48,18 @@ class ShortcutTests(unittest.TestCase):
         )
         return desktop
 
-    def test_unticking_hides_existing_office_and_preserves_metadata(self):
+    def test_standalone_office_never_claims_files_even_when_reenabled(self):
         desktop = self.native("excel-o365", "Microsoft Excel", r"C:\Office\EXCEL.EXE")
         catalog = [{"name": "Excel", "app_id": "Microsoft.Office.EXCEL.EXE.15"}]
         apps.apply_selection(catalog, set())
         self.assertIn("NoDisplay=true\n[Desktop Action Edit]", desktop.read_text())
-        self.assertIn("MimeType=application/test;", desktop.read_text())
+        self.assertNotIn("MimeType=", desktop.read_text())
         self.assertTrue((self.data / "apps/excel-o365/info").exists())
         self.assertFalse(apps.existing_shortcuts()[desktop.name]["visible"])
         apps.apply_selection(catalog, {catalog[0]["app_id"]})
         self.assertTrue(apps.existing_shortcuts()[desktop.name]["visible"])
+        self.assertNotIn("MimeType=", desktop.read_text())
+        self.assertIn("Exec=editor\n", desktop.read_text())
         self.assertFalse(apps.STATE.exists())
 
     def test_hidden_choices_survive_a_launcher_rewrite(self):
@@ -67,6 +69,16 @@ class ShortcutTests(unittest.TestCase):
         desktop.write_text(original)
         apps.sync_visibility()
         self.assertFalse(apps.existing_shortcuts()[desktop.name]["visible"])
+        self.assertNotIn("MimeType=", desktop.read_text())
+
+    def test_sync_removes_file_types_without_visibility_or_app_metadata(self):
+        desktop = self.native("outlook-o365", "Outlook", r"C:\Office\OUTLOOK.EXE")
+        (self.data / "apps/outlook-o365/info").unlink()
+        original = desktop.read_text().replace("application/test", "application/octet-stream")
+        desktop.write_text(original)
+        apps.sync_visibility()
+        apps.sync_visibility()
+        self.assertEqual(desktop.read_text(), original.replace("MimeType=application/octet-stream;\n", ""))
 
     def test_hide_all_covers_unscanned_apps_and_duplicate_entries(self):
         first = self.native("cmd", "Command Prompt", r"C:\Windows\cmd.exe")
@@ -79,13 +91,16 @@ class ShortcutTests(unittest.TestCase):
     def test_windows_linux_and_managed_desktop_entries_are_not_changed(self):
         windows = self.native("windows", "Windows", r"C:\Windows\explorer.exe")
         native_linux = self.applications / "linux.desktop"
-        native_linux.write_text("[Desktop Entry]\nName=Microsoft Tool\nExec=linux-tool\n")
+        native_linux.write_text("[Desktop Entry]\nName=Microsoft Tool\nExec=linux-tool\nMimeType=application/test;\n")
+        protocol = self.applications / "ms-office-protocol-handler.desktop"
+        protocol.write_text("[Desktop Entry]\nExec=winapps manual %u\nMimeType=x-scheme-handler/ms-word;\n")
         symlink = self.applications / "symlink.desktop"
         symlink.symlink_to(windows)
         malformed = self.applications / "malformed.desktop"
         malformed.write_text("invalid unrelated desktop file")
-        originals = {path: path.read_text() for path in (windows, native_linux, malformed)}
+        originals = {path: path.read_text() for path in (windows, native_linux, malformed, protocol)}
         apps.apply_selection([], set())
+        apps.sync_visibility()
         for path, contents in originals.items():
             self.assertEqual(path.read_text(), contents)
         self.assertTrue(symlink.is_symlink())

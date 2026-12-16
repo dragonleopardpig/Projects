@@ -154,8 +154,7 @@ def normalize(name):
     return re.sub(r"[^a-z0-9]", "", name.lower().removeprefix("microsoft "))
 
 
-def existing_shortcuts():
-    shortcuts = {}
+def standalone_entries():
     for desktop in sorted(APPLICATIONS.glob("*.desktop")):
         if desktop.is_symlink() or not desktop.is_file():
             continue
@@ -167,8 +166,6 @@ def existing_shortcuts():
         if not entry.has_section("Desktop Entry"):
             continue
         entry = entry["Desktop Entry"]
-        if entry.get("X-WinApps-ManagedBy") == "winapps-apps":
-            continue
         try:
             command = shlex.split(entry.get("Exec", ""))
         except ValueError:
@@ -176,7 +173,15 @@ def existing_shortcuts():
         if len(command) < 2 or Path(command[0]).name != "winapps":
             continue
         key = command[1]
-        if key in ("windows", "winapps-catalog") or not re.fullmatch(r"[\w-]+", key):
+        if key in ("windows", "winapps-catalog", "manual") or not re.fullmatch(r"[\w-]+", key):
+            continue
+        yield desktop, key, entry
+
+
+def existing_shortcuts():
+    shortcuts = {}
+    for desktop, key, entry in standalone_entries():
+        if entry.get("X-WinApps-ManagedBy") == "winapps-apps":
             continue
         info = DATA / "apps" / key / "info"
         if not info.is_file():
@@ -225,7 +230,11 @@ def selection_apps(apps, shortcuts):
 def set_shortcut_visibility(desktop, visible):
     text = desktop.read_text()
     def update(match):
-        body = re.sub(r"(?m)^NoDisplay=.*(?:\n|$)", "", match[2])
+        # NoDisplay hides a menu item, but GIO can still choose it to open files.
+        body = re.sub(r"(?m)^MimeType\s*=.*(?:\n|$)", "", match[2])
+        if visible is None:
+            return match[1] + body
+        body = re.sub(r"(?m)^NoDisplay=.*(?:\n|$)", "", body)
         if visible:
             body = re.sub(r"(?m)^Hidden=.*$", "Hidden=false", body)
         return match[1] + body.rstrip("\n") + f"\nNoDisplay={str(not visible).lower()}\n"
@@ -236,10 +245,10 @@ def set_shortcut_visibility(desktop, visible):
 
 def sync_visibility():
     visibility = json.loads(VISIBILITY.read_text()) if VISIBILITY.exists() else {}
-    for shortcut in existing_shortcuts().values():
-        visible = visibility.get(shortcut["path"].name)
-        if isinstance(visible, bool):
-            set_shortcut_visibility(shortcut["path"], visible)
+    # Old shortcuts can still claim files even if the app metadata is gone.
+    for desktop, _, _ in standalone_entries():
+        visible = visibility.get(desktop.name)
+        set_shortcut_visibility(desktop, visible if isinstance(visible, bool) else None)
     if shutil.which("update-desktop-database"):
         subprocess.run(["update-desktop-database", str(APPLICATIONS)], capture_output=True)
 

@@ -212,14 +212,18 @@ sudo nixos-rebuild switch --flake .#M90aPro
 
 ## WinApps
 
-`X299-SSD` installs WinApps from the local fork at `~/Projects/winapps`, with
+`CRUCIAL-SSD` and `X299-SSD` install WinApps from the local fork at `~/Projects/winapps`, with
 the upstream graphical launcher. The Windows VM uses rootless Podman, initially
 four vCPUs and 4 GiB RAM, and a
 64 GiB sparse disk. Its container image is pinned by digest. The browser console
 and RDP ports listen on localhost only, at `http://127.0.0.1:8006` and port 3389.
 
-Start Windows with `systemctl --user start winapps-vm`, then open its desktop
-with `winapps windows`. Stop it with `systemctl --user stop winapps-vm`.
+Click **Open Windows** in WinApps or run `winapps-settings windows`. This starts
+or resumes the VM as needed. On Umbriel, the manager uses the current Wayland
+display's socket even if the launcher inherited a stale one. If the viewer is
+killed or the RDP port is closed during startup, it retries once.
+To manage the VM separately, use `systemctl --user start winapps-vm` and
+`systemctl --user stop winapps-vm`.
 `winapps-vm ps` shows the container state; `winapps-vm logs --tail=50` shows its
 installation output. WinApps pauses Windows after five minutes without an
 application session and resumes it when an app is opened.
@@ -296,7 +300,10 @@ briefly reconnects an existing Windows viewer without closing Windows apps.
 Selected shortcuts are named **App name (Windows)**, so they remain distinct
 from Linux alternatives. Unchecking also hides existing Office and WinApps
 launchers while keeping Windows software installed. Rechecking restores the
-existing shortcut and its file associations. Visibility choices survive rebuilds;
+existing shortcut. Standalone WinApps launchers do not register file types,
+even when visible. Run `winapps-apps sync` to remove legacy file associations
+from their desktop entries and refresh the desktop database. Home Manager
+also does this on activation. Visibility choices survive rebuilds.
 `winapps-apps hide-all` hides all standalone entries while keeping the Windows
 desktop and WinApps controls available.
 The picker uses Windows application IDs rather than version-specific MSIX paths,

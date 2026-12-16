@@ -53,6 +53,11 @@ let
   '';
   winapps = inputs.winapps.packages.${pkgs.stdenv.hostPlatform.system}.winapps.overrideAttrs (previous: {
     patches = (previous.patches or [ ]) ++ [ ../patches/winapps-wayland-rdp.patch ];
+    # Newly registered RemoteApps are manual launchers only. Existing entries
+    # are migrated by winapps-apps sync during Home Manager activation.
+    postPatch = (previous.postPatch or "") + ''
+      substituteInPlace setup.sh --replace-fail 'MimeType=''${MIME_TYPES}' ""
+    '';
     postInstall = (previous.postInstall or "") + ''
       wrapProgram "$out/bin/winapps" \
         --run ${storageCheck} \
@@ -299,10 +304,6 @@ in
         fi
       done
 
-      # Ensure Internet Explorer desktop file never declares MIME associations if present
-      if [ -f /home/thinky/.local/share/applications/iexplorer.desktop ] && [ ! -L /home/thinky/.local/share/applications/iexplorer.desktop ]; then
-        ${pkgs.gnused}/bin/sed -i -E 's|^MimeType=.*|MimeType=|' /home/thinky/.local/share/applications/iexplorer.desktop
-      fi
       ${appControl}/bin/winapps-apps sync
     '';
 

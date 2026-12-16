@@ -2,6 +2,7 @@
 """Check session selection and viewer reuse without launching a VM or GUI."""
 import importlib.util
 from pathlib import Path
+import socket
 import subprocess
 import tempfile
 import unittest
@@ -14,8 +15,15 @@ spec.loader.exec_module(winapps)
 
 class DesktopTests(unittest.TestCase):
     def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.runtime = Path(temporary.name)
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.addCleanup(self.socket.close)
+        self.socket.bind(str(self.runtime / "umbriel-wayland-0.sock"))
         self.environment = patch.dict(winapps.os.environ, {
-            "XDG_CURRENT_DESKTOP": "umbriel", "UMBRIEL_SOCKET": "/private/umbriel.sock",
+            "XDG_CURRENT_DESKTOP": "umbriel", "UMBRIEL_SOCKET": "/stale/umbriel.sock",
+            "XDG_RUNTIME_DIR": temporary.name, "WAYLAND_DISPLAY": "wayland-0",
             "HYPRLAND_INSTANCE_SIGNATURE": "stale-hyprland-session",
         }, clear=True)
         self.environment.start()
@@ -30,6 +38,8 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(winapps.desktop_backend(), "hyprland")
 
     def test_installed_command_does_not_identify_a_running_desktop(self):
+        winapps.os.environ["WAYLAND_DISPLAY"] = "wayland-1"
+        self.assertIsNone(winapps.desktop_backend())
         winapps.os.environ.pop("UMBRIEL_SOCKET")
         self.assertIsNone(winapps.desktop_backend())
         winapps.os.environ["XDG_CURRENT_DESKTOP"] = "sway"
@@ -40,6 +50,12 @@ class DesktopTests(unittest.TestCase):
         with patch.object(winapps.subprocess, "run", return_value=result) as run:
             self.assertEqual(winapps.windows_viewers(), [{"app_id": "Microsoft Windows", "id": "abcd"}])
             self.assertEqual(run.call_args.args[0], ["umbriel", "windows", "--json"])
+            self.assertEqual(run.call_args.kwargs["env"]["UMBRIEL_SOCKET"], self.socket.getsockname())
+
+    def test_display_socket_works_without_an_override(self):
+        winapps.os.environ.pop("UMBRIEL_SOCKET")
+        self.assertEqual(winapps.desktop_backend(), "umbriel")
+        self.assertEqual(winapps.umbriel_socket(), self.socket.getsockname())
 
     def test_fullscreen_is_set_without_toggling_an_existing_fullscreen_viewer(self):
         viewer = {"id": "abcd", "fullscreen": True, "workspace": "HDMI-A-1:7", "visible": True}
@@ -57,6 +73,8 @@ class DesktopTests(unittest.TestCase):
             ])
             winapps.focus_windows(viewer, False)
             self.assertEqual(run.call_args.args[0], ["umbriel", "msg", "window-toggle-fullscreen"])
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs["env"]["UMBRIEL_SOCKET"], self.socket.getsockname())
 
     def test_hidden_viewer_is_not_reported_as_ready(self):
         viewer = {"id": "abcd", "workspace": "HDMI-A-1:7", "visible": False}
@@ -95,6 +113,29 @@ class DesktopTests(unittest.TestCase):
                 self.assertEqual(environment["WINAPPS_FULLSCREEN"], client_fullscreen)
                 self.assertEqual(environment["WINAPPS_DESKTOP_SCALE"], "125")
                 focus.assert_called_once_with(viewer, True)
+
+    def test_restarts_killed_client_and_ignores_viewer_from_stopped_vm(self):
+        old, new = {"id": "dead"}, {"id": "abcd"}
+        with patch.object(winapps, "windows_viewers", side_effect=[[old], [old], [old, new]]), patch.object(
+            winapps, "container_state", return_value="exited"
+        ), patch.object(winapps, "start_viewer") as start, patch.object(
+            winapps, "focus_windows"
+        ) as focus, patch.object(winapps.time, "sleep"):
+            start.return_value.poll.return_value = 137
+            self.assertIn("ready", winapps.open_windows(selection=(4, 4, 125, True)))
+            self.assertEqual(start.call_count, 2)
+            self.assertEqual(start.call_args.args[0]["UMBRIEL_SOCKET"], self.socket.getsockname())
+            focus.assert_called_once_with(new, True)
+
+    def test_retries_are_limited_to_transient_errors(self):
+        for status, attempts in ((-9, 2), (13, 2), (1, 1)):
+            with self.subTest(status=status), patch.object(winapps, "windows_viewers", return_value=[]), patch.object(
+                winapps, "start_viewer"
+            ) as start, patch.object(winapps.time, "sleep"):
+                start.return_value.poll.return_value = status
+                with self.assertRaisesRegex(ValueError, f"status {status}"):
+                    winapps.open_windows(selection=(4, 4, 125, False))
+                self.assertEqual(start.call_count, attempts)
 
     def test_hyprland_focus_behavior_is_preserved(self):
         winapps.os.environ["XDG_CURRENT_DESKTOP"] = "Hyprland"
