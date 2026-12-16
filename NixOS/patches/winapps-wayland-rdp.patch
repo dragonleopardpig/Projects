@@ -1,21 +1,83 @@
+Use the loopback port published by our Podman compose file. Running SDL
+inside the rootless netns can lose access to Wayland and GPU devices.
+The setup probes must use the same server and certificate as the client.
+
 diff --git a/bin/winapps b/bin/winapps
 --- a/bin/winapps
 +++ b/bin/winapps
-@@ -846,4 +846,11 @@ function waCheckPortOpen() {
- #       'RDP_IP' and 'FREERDP_COMMAND' accordingly.
- function waSelectPodmanRoute() {
-+    # The published loopback port lets the SDL client use the host Wayland
-+    # socket and graphics drivers outside the rootless network namespace.
-+    if [[ "$1" == "windows" && -n "${WAYLAND_DISPLAY:-}" && -n "${RDP_WAYLAND_COMMAND:-}" ]]; then
-+        FREERDP_COMMAND="$RDP_WAYLAND_COMMAND $RDP_FLAGS"
-+        waCheckPortOpen
-+        return
+@@ -231,8 +231,12 @@
+
+ # Name: 'waKillCleanExit'
+-# Role: Kill FreeRDP processes and clean process tracking files when WinApps is forcefully terminated.
++# Cancelling a launcher must not close other apps or the full desktop.
++# The host-side SDL wrapper execs the client directly. Only killrdp is global.
+ function waKillCleanExit() {
+-    # Kill FreeRDP processes.
+-    waKillFreeRDP
++    trap - SIGINT SIGTERM
++    if (( FREERDP_PID > 0 )); then
++        kill -TERM "$FREERDP_PID" 2>/dev/null || true
++        wait "$FREERDP_PID" 2>/dev/null || true
 +    fi
-     local CONTAINER_IP=""
-     CONTAINER_IP=$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTAINER_NAME" 2>/dev/null)
-@@ -1184,4 +1191,4 @@ fi
- if [ "$WAFLAVOR" = "podman" ]; then
+
+     # Clean orphaned files.
+@@ -992,4 +996,5 @@
+             # Wait for the process to terminate.
+             wait "$FREERDP_PID" || FREERDP_STATUS=$?
++            FREERDP_PID=-1
+
+             # Remove the file with the process ID.
+@@ -1182,9 +1187,5 @@
+ fi
+
+-if [ "$WAFLAVOR" = "podman" ]; then
 -    waSelectPodmanRoute
-+    waSelectPodmanRoute "$1"
- else
-     waCheckPortOpen
+-else
+-    waCheckPortOpen
+-fi
++waCheckPortOpen
+ waTimeSync
+ waRunCommand "$@" || exit "$?"
+diff --git a/setup.sh b/setup.sh
+--- a/setup.sh
++++ b/setup.sh
+@@ -1217,5 +1217,5 @@
+         +auto-reconnect \
+         +home-drive \
+-        /app:program:"C:\Windows\System32\cmd.exe",cmd:"/C type NUL > $TEST_PATH_WIN && tsdiscon" \
++        /app:program:"C:\Windows\System32\cmd.exe",hidef:on,cmd:"/C type NUL > $TEST_PATH_WIN && tsdiscon" \
+         /v:"$RDP_IP":"$RDP_PORT" &>"$FREERDP_LOG" &
+
+@@ -1350,5 +1350,5 @@
+         +auto-reconnect \
+         +home-drive \
+-        /app:program:"C:\Windows\System32\cmd.exe",cmd:"/C $BATCH_SCRIPT_PATH_WIN" \
++        /app:program:"C:\Windows\System32\cmd.exe",hidef:on,cmd:"/C $BATCH_SCRIPT_PATH_WIN" \
+         /v:"$RDP_IP":"$RDP_PORT" &>"$FREERDP_LOG" &
+
+@@ -1830,11 +1830,5 @@
+     fi
+
+-    # Determine how FreeRDP can reach the RDP port of the Windows container.
+-    if [ "$WAFLAVOR" = "podman" ]; then
+-        waSelectPodmanRoute
+-    else
+-        # Check if the RDP port on Windows is open.
+-        waCheckPortOpen
+-    fi
++    waCheckPortOpen
+
+     # Test RDP access to Windows.
+@@ -2027,11 +2021,5 @@
+     fi
+
+-    # Determine how FreeRDP can reach the RDP port of the Windows container.
+-    if [ "$WAFLAVOR" = "podman" ]; then
+-        waSelectPodmanRoute
+-    else
+-        # Check if the RDP port on Windows is open.
+-        waCheckPortOpen
+-    fi
++    waCheckPortOpen
+
+     # Test RDP access to Windows.

@@ -1,8 +1,20 @@
 { config, inputs, lib, pkgs, ... }:
 let
   configDirectory = "/home/thinky/.config/winapps";
-  rdpClient = pkgs.freerdp.overrideAttrs (previous: {
-    patches = (previous.patches or [ ]) ++ [ ../patches/freerdp-x11-modifier-state.patch ];
+  remoteAppClient = pkgs.freerdp.overrideAttrs (previous: {
+    patches = (previous.patches or [ ]) ++ [ ../patches/freerdp-sdl-remoteapp.patch ];
+    postPatch = (previous.postPatch or "") + ''
+      export railHeaders="$PWD/client/SDL/SDL3"
+    '';
+    doInstallCheck = true;
+    installCheckPhase = ''
+      runHook preInstallCheck
+      "$CXX" -std=c++17 -UNDEBUG -Wno-deprecated-declarations \
+        -I"$railHeaders" -I"$out/include/freerdp3" -I"$out/include/winpr3" \
+        ${../tests/winapps-rail.cpp} -L"$out/lib" -lfreerdp3 -lwinpr3 -o test-winapps-rail
+      ./test-winapps-rail
+      runHook postInstallCheck
+    '';
   });
   oemSource = builtins.path { path = "${inputs.winapps}/oem"; name = "winapps-oem"; };
   passwordCommand = pkgs.writeShellScript "winapps-askpass" ''
@@ -10,17 +22,26 @@ let
   '';
   waylandRdpClient = pkgs.writeShellScript "winapps-wayland-rdp" ''
     set -euo pipefail
-    export SDL_VIDEODRIVER=wayland
+    export SDL_VIDEO_DRIVER=wayland SDL_VIDEODRIVER=wayland
+    # Keep the desktop on the stock SDL client. Only RemoteApps need the
+    # RAIL fixes, including setup's test and discovery commands.
+    client=${pkgs.freerdp}/bin/sdl-freerdp
+    for arg in "$@"; do
+      if [[ $arg == /app:* ]]; then
+        client=${remoteAppClient}/bin/sdl-freerdp
+        break
+      fi
+    done
 
     # SDL displays its own credential prompt. Pass the existing WinApps
     # password on stdin so login stays automatic without putting it in argv.
     if [[ -n "''${FREERDP_ASKPASS:-}" ]]; then
       password=$("$FREERDP_ASKPASS")
-      exec ${pkgs.freerdp}/bin/sdl-freerdp /args-from:stdin < <(
+      exec "$client" /args-from:stdin < <(
         printf '%s\n' -sdl-connection-dialog "$@" "/p:$password"
       )
     fi
-    exec ${pkgs.freerdp}/bin/sdl-freerdp -sdl-connection-dialog "$@"
+    exec "$client" -sdl-connection-dialog "$@"
   '';
   targetUuid = lib.removePrefix "/dev/disk/by-uuid/" (config.fileSystems."/mnt/winapps".device or "326619bb-8b95-4d83-825b-b21a6762f518");
   storageCheck = pkgs.writeShellScript "winapps-storage-check" ''
@@ -36,21 +57,6 @@ let
     fi
   '';
   runtimePackages = with pkgs; [ podman podman-compose coreutils gnugrep gnused gawk util-linux ];
-  # WinApps' single-app windows, and the RemoteApp checks winapps-setup makes, are xfreerdp:
-  # X11.  The desktop has no Xwayland, so those runs go on the on-demand X server (x11-run,
-  # modules/x11-on-demand.nix).  The full Windows desktop (`winapps windows`) is sdl-freerdp
-  # on Wayland and stays native, as do the commands that open no window.
-  x11Dispatch = pkgs.writeText "winapps-x11-dispatch.sh" ''
-    if [ -z "''${WINAPPS_X11_RUN:-}" ]; then
-      case "$(${pkgs.coreutils}/bin/basename -- "$0")/''${1:-}" in
-        winapps/ | winapps/help | winapps/killrdp | winapps/cleanrdp | winapps/windows) ;;
-        *)
-          export WINAPPS_X11_RUN=1
-          exec ${pkgs.x11-run}/bin/x11-run "$0" "$@"
-          ;;
-      esac
-    fi
-  '';
   winapps = inputs.winapps.packages.${pkgs.stdenv.hostPlatform.system}.winapps.overrideAttrs (previous: {
     patches = (previous.patches or [ ]) ++ [ ../patches/winapps-wayland-rdp.patch ];
     # Newly registered RemoteApps are manual launchers only. Existing entries
@@ -61,11 +67,11 @@ let
     postInstall = (previous.postInstall or "") + ''
       wrapProgram "$out/bin/winapps" \
         --run ${storageCheck} \
-        --run ". ${x11Dispatch}" \
+        --set-default WINAPPS_SESSION_REUSE 1 \
         --prefix PATH : ${pkgs.lib.makeBinPath runtimePackages}
       wrapProgram "$out/bin/winapps-setup" \
         --run ${storageCheck} \
-        --run ". ${x11Dispatch}" \
+        --set WINAPPS_SESSION_REUSE 0 \
         --prefix PATH : ${pkgs.lib.makeBinPath runtimePackages}
     '';
   });
@@ -115,8 +121,7 @@ let
           printf 'The Windows container stopped before setup finished.\n' >&2
           exit 1
         fi
-        guest_address=$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' WinApps)
-        if timeout 5 podman unshare --rootless-netns ${pkgs.netcat-openbsd}/bin/nc -z "$guest_address" 3389; then
+        if timeout 5 ${pkgs.netcat-openbsd}/bin/nc -z 127.0.0.1 3389; then
           registration_attempt=$((registration_attempt + 1))
           printf 'Checking RemoteApp access and registering applications (attempt %s/5).\n' "$registration_attempt" > "$probe_log"
           if ${winapps}/bin/winapps-setup --user --setupAllOfficiallySupportedApps 2>&1 | tee -a "$probe_log"; then
@@ -187,15 +192,6 @@ in
       }
 
       windowrule {
-        name = winapps-office-windows
-        match:class = ^Microsoft (Word|Excel|PowerPoint|Outlook|OneNote|Access|Teams)$
-        float = yes
-        no_anim = yes
-        no_follow_mouse = yes
-        suppress_event = maximize fullscreen
-      }
-
-      windowrule {
         name = winapps-office-marker
         match:class = ^Microsoft (Word|Excel|PowerPoint|Outlook|OneNote|Access|Teams)$
         match:title = ^RemoteApp Marker Window$
@@ -258,8 +254,8 @@ in
       RDP_FULLSCREEN="''${WINAPPS_FULLSCREEN:-$(${pkgs.gnused}/bin/sed -n 's/^WINAPPS_FULLSCREEN=//p' ${configDirectory}/memory.env)}"
       REMOVABLE_MEDIA="/run/media"
       RDP_FLAGS="/cert:tofu /sound /microphone +home-drive /kbd:unicode:off /clipboard:direction-to:all /sec:nla /timeout:30000 /size:100% -grab-mouse +fonts"
-      FREERDP_COMMAND="${rdpClient}/bin/xfreerdp"
-      RDP_WAYLAND_COMMAND="${waylandRdpClient}"
+      RDP_FLAGS_NON_WINDOWS="+gfx /gdi:sw -decorations +dynamic-resolution -grab-keyboard"
+      FREERDP_COMMAND="${waylandRdpClient}"
       AUTOPAUSE="on"
       AUTOPAUSE_TIME="300"
       DEBUG="false"
@@ -267,7 +263,8 @@ in
       PORT_TIMEOUT="15"
       RDP_TIMEOUT="60"
       APP_SCAN_TIMEOUT="120"
-      HIDEF="off"
+      # SDL maps each RAIL window on its first per-window graphics frame.
+      HIDEF="on"
     '';
 
     home.activation.winappsCredentials = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

@@ -1,7 +1,7 @@
 { pkgs, ... }:
 # No Xwayland in the desktop: Umbriel runs with `xwayland = false` (noctalia/suite/umbriel.nix)
 # and sets no DISPLAY, so every program has to open a native Wayland window.  The few that
-# cannot (ONLYOFFICE, KrakenOS's Qt and Tk interfaces, GParted, WinApps' single-app windows)
+# cannot (ONLYOFFICE, KrakenOS's Qt and Tk interfaces, GParted)
 # are started through `x11-run` (packages/x11-run.nix), which gives them this X server only
 # while one of them is open.
 let

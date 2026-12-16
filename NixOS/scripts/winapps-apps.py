@@ -2,6 +2,7 @@
 import argparse
 import base64
 import configparser
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -75,6 +76,60 @@ def info_text(name, executable, arguments=""):
     return "".join(f"{key}={shlex.quote(value)}\n" for key, value in values.items())
 
 
+def disconnect_desktop_for_scan():
+    # Only the full viewer has stderr redirected to freerdp-windows.log.
+    # The shared RemoteApp client can run the catalog command alongside Office.
+    subprocess.run([COMMAND, "cleanrdp"], capture_output=True, timeout=10)
+    for tracking in DATA.glob("FreeRDP_Process_*.cproc"):
+        identifier = tracking.name.removeprefix("FreeRDP_Process_").removesuffix(".cproc")
+        if not identifier.isdecimal():
+            continue
+        process = Path("/proc") / identifier
+        try:
+            if (process / "comm").read_text().strip() != "sdl-freerdp":
+                continue
+            if (process / "fd/2").samefile(DATA / "freerdp-windows.log"):
+                os.kill(int(identifier), signal.SIGTERM)
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+@contextmanager
+def catalog_connection(workspace):
+    reconnect = disconnect_desktop_for_scan()
+    scan = None
+    try:
+        environment = os.environ.copy()
+        if reconnect:
+            # Keep this temporary scan separate so restoring the desktop
+            # cannot terminate another app that joined the scan connection.
+            environment["WINAPPS_SESSION_REUSE"] = "0"
+            time.sleep(1)
+        with (DATA / "app-catalog-scan.log").open("w") as log:
+            os.chmod(log.name, 0o600)
+            scan = subprocess.Popen([COMMAND, "winapps-catalog"], env=environment,
+                                    stdout=log, stderr=log, start_new_session=True)
+        yield scan
+    finally:
+        if reconnect:
+            if scan is not None and scan.poll() is None:
+                scan.terminate()
+                try:
+                    scan.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+            if workspace is not None:
+                subprocess.run(
+                    ["hyprctl", "dispatch", "exec", f"[workspace {workspace} silent] {shlex.quote(COMMAND)} windows"],
+                    capture_output=True, text=True, timeout=10,
+                )
+            else:
+                subprocess.Popen(["winapps-settings", "windows"], stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def refresh():
     token = uuid.uuid4().hex
     workspace, remote_class = desktop_context()
@@ -102,21 +157,11 @@ $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $destination -Encod
     ))
     if DEFAULT_ICON.is_file():
         shutil.copyfile(DEFAULT_ICON, scan_directory / "icon.svg")
-    subprocess.run([COMMAND, "cleanrdp"], capture_output=True, timeout=10)
-    for tracking in DATA.glob("FreeRDP_Process_*.cproc"):
-        identifier = tracking.name.removeprefix("FreeRDP_Process_").removesuffix(".cproc")
-        if not identifier.isdecimal():
-            continue
-        try:
-            process_name = Path(f"/proc/{identifier}/comm").read_text().strip()
-            if "freerdp" in process_name:
-                os.kill(int(identifier), signal.SIGTERM)
-        except (OSError, ProcessLookupError):
-            pass
-    time.sleep(1)
-    with (DATA / "app-catalog-scan.log").open("w") as log:
-        os.chmod(log.name, 0o600)
-        subprocess.Popen([COMMAND, "winapps-catalog"], stdout=log, stderr=log)
+    with catalog_connection(workspace) as scan:
+        return wait_for_catalog(token, scan)
+
+
+def wait_for_catalog(token, scan):
     progress = subprocess.Popen(
         ["zenity", "--progress", "--title=Windows Apps", "--pulsate", "--no-cancel",
          "--auto-close", "--text=Reading the Windows Start menu.\n"
@@ -135,6 +180,8 @@ $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $destination -Encod
                     return catalog
             except (FileNotFoundError, json.JSONDecodeError):
                 pass
+            if scan.poll() not in (None, 0):
+                break
             time.sleep(0.5)
         raise ValueError("Windows did not return an app list. Check ~/.local/share/winapps/app-catalog-scan.log.")
     finally:
@@ -143,11 +190,6 @@ $result | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $destination -Encod
                 progress.communicate("100\n", timeout=5)
             except (BrokenPipeError, subprocess.TimeoutExpired):
                 progress.terminate()
-        if workspace is not None:
-            subprocess.run(
-                ["hyprctl", "dispatch", "exec", f"[workspace {workspace} silent] {shlex.quote(COMMAND)} windows"],
-                capture_output=True, text=True, timeout=10,
-            )
 
 
 def normalize(name):

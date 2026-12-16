@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location("winapps_apps", Path(__file__).with_name("winapps-apps.py"))
@@ -47,6 +49,47 @@ class ShortcutTests(unittest.TestCase):
             "[Desktop Action Edit]\nName=Edit\nExec=editor\n"
         )
         return desktop
+
+    def test_scan_disconnects_only_the_tracked_desktop(self):
+        self.data.mkdir()
+        for pid in (121, 122):
+            (self.data / f"FreeRDP_Process_{pid}.cproc").touch()
+        with patch.object(apps.subprocess, "run"), patch.object(apps.os, "kill") as kill, \
+             patch.object(Path, "read_text", return_value="sdl-freerdp\n"), \
+             patch.object(Path, "samefile", autospec=True) as same:
+            same.return_value = False
+            self.assertFalse(apps.disconnect_desktop_for_scan())
+            kill.assert_not_called()
+            same.side_effect = lambda fd, log: (
+                fd == Path("/proc/122/fd/2") and log == self.data / "freerdp-windows.log"
+            )
+            self.assertTrue(apps.disconnect_desktop_for_scan())
+            kill.assert_called_once_with(122, signal.SIGTERM)
+
+    def test_scan_keeps_the_shared_app_connection_alive(self):
+        self.data.mkdir()
+        with patch.object(apps, "disconnect_desktop_for_scan", return_value=False), \
+             patch.dict(os.environ, WINAPPS_SESSION_REUSE="1"), \
+             patch.object(apps.subprocess, "Popen") as launch:
+            with apps.catalog_connection(None) as scan:
+                self.assertEqual(launch.call_args.kwargs["env"]["WINAPPS_SESSION_REUSE"], "1")
+            scan.terminate.assert_not_called()
+            launch.assert_called_once()
+
+    def test_failed_scan_restores_umbriel_desktop(self):
+        self.data.mkdir()
+        scan = Mock()
+        scan.poll.return_value = None
+        with patch.object(apps, "disconnect_desktop_for_scan", return_value=True), \
+             patch.object(apps.time, "sleep"), \
+             patch.object(apps.subprocess, "Popen", side_effect=[scan, Mock()]) as launch:
+            with self.assertRaisesRegex(ValueError, "scan failed"):
+                with apps.catalog_connection(None):
+                    self.assertEqual(launch.call_args.kwargs["env"]["WINAPPS_SESSION_REUSE"], "0")
+                    raise ValueError("scan failed")
+            scan.terminate.assert_called_once()
+            scan.wait.assert_called_once_with(timeout=10)
+            self.assertEqual(launch.call_args.args[0], ["winapps-settings", "windows"])
 
     def test_standalone_office_never_claims_files_even_when_reenabled(self):
         desktop = self.native("excel-o365", "Microsoft Excel", r"C:\Office\EXCEL.EXE")

@@ -286,17 +286,16 @@ minutes, but never force-stops Windows on timeout or deletes its disk. If update
 or unsaved-work prompts block shutdown, resolve them inside Windows. Viewer
 clients are closed only after Windows stops. Closing the viewer alone does not
 shut down Windows. This action does not save pending edits in the settings form.
-The fork tracks the actual FreeRDP child under Podman (not its wrapper),
-including children created by Podman's worker threads, so active viewers are
-not incorrectly treated as idle and auto-paused. It also uses Compose `up`
-for stopped containers so changed RAM settings are picked up.
-After editing the fork, run `nix flake update winapps` in `~/Projects/NixOS`
-before rebuilding; no Git commit is needed to build local changes.
+WinApps tracks the FreeRDP process so an active viewer keeps the VM awake.
+It uses Compose `up` for stopped containers to apply changed RAM settings.
+After editing the WinApps fork, commit to its `main` branch and run
+`nix flake update winapps` in `~/Projects/NixOS` before rebuilding.
 
 In the same **WinApps** app, click **Choose Windows apps…** to select
 Windows Start-menu apps, including Microsoft Teams, for independent desktop
-launchers. Click **Refresh from Windows** after installing an app; refreshing
-briefly reconnects an existing Windows viewer without closing Windows apps.
+launchers. Click **Refresh from Windows** after installing an app. Refreshing
+reuses an open RemoteApp connection. If the full desktop is open, WinApps
+briefly disconnects its viewer and reconnects it after the scan.
 Selected shortcuts are named **App name (Windows)**, so they remain distinct
 from Linux alternatives. Unchecking also hides existing Office and WinApps
 launchers while keeping Windows software installed. Rechecking restores the
@@ -310,24 +309,29 @@ The picker uses Windows application IDs rather than version-specific MSIX paths,
 so packaged-app updates do not invalidate their shortcuts. Not every Windows
 app supports RemoteApp; use the full desktop for incompatible apps.
 
-RDP uses 100% display scaling and starts at the current monitor's resolution.
-The full Windows desktop also resizes its resolution with the client window.
-Office RemoteApps float and use click-to-focus without compositor animations.
-Their automatic maximize/fullscreen requests are ignored to avoid focus-driven
-resize loops; use `Super+Shift+F` to maximize through Hyprland. Only the named
-RemoteApp marker window is prevented from taking focus; untitled sign-in dialogs
-remain usable. Opening another RemoteApp reconnects the shared
-Windows session, which can briefly redraw the other Windows app windows.
+Both the full desktop and standalone apps use SDL3 FreeRDP on native Wayland.
+The full desktop uses the system client and resizes with its viewer. Standalone
+apps use 100% scaling and tile like other Wayland windows. To try two apps,
+save your work, close the full desktop viewer, leave the VM running and open
+Word and Excel from the launcher or run `winapps word-o365` and
+`winapps excel-o365` in separate terminals. Windows can prompt to switch
+sessions if the full desktop is still connected.
+
+The RemoteApp client uses per-window graphics (`+gfx` and `HIDEF="on"`).
+`patches/freerdp-sdl-remoteapp.patch` adapts
+[WinTide's SDL changes](https://github.com/xizha127/WinTide/blob/da40cb62af4c9f9eb0c88d53229dbf84837de4b9/patches/freerdp-sdl-resize.patch)
+to FreeRDP 3.33.1. The compositor controls tile sizes and the client sends
+size changes to Windows. Subsequent launches for the same server, port and
+Windows account use the existing connection through a private socket in
+`$XDG_RUNTIME_DIR`. Drive mappings are set by the first launch. The home
+directory is always shared. Open a file first if you need the removable
+media share. Setup probes use their own connections because they disconnect
+after scanning. All clients reach the VM through Podman's loopback port.
 
 Keyboard input uses scancodes rather than forced Unicode events so Windows
 shortcuts such as `Ctrl+C`, `Ctrl+V`, and `Win+R` work normally. Clipboard
 redirection is explicitly enabled in both directions. Use the Windows input
 method for non-English typing inside Windows; pasted Unicode text is supported.
-The WinApps FreeRDP client is patched to restore individual physical modifier
-keys on focus return, rather than marking both left and right modifiers down.
-This prevents workspace switches with `Ctrl+Alt` held from leaving phantom
-modifiers that consume letters such as `M` as client shortcuts. Reconnect the
-viewer to load the patched client; Windows and its applications can stay running.
 After changing RDP flags, reconnect the viewer without shutting down Windows.
 
 Configuration is managed through `modules/winapps.nix` and written to
@@ -335,7 +339,7 @@ Configuration is managed through `modules/winapps.nix` and written to
 `~/.config/winapps/credentials.env`, with mode `0600`; it is not in the Nix store
 or the repository. The Windows username is `thinky`. After installing apps in
 Windows, run `winapps-setup --user --setupAllOfficiallySupportedApps` to register
-supported app launchers and file associations. Existing generated launchers are
+supported app launchers. Existing generated launchers are
 refreshed during Home Manager activation when the package changes, without
 rescanning applications or interrupting Windows.
 

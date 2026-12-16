@@ -162,11 +162,12 @@ Native-resolution Xwayland and XSETTINGS keep X11 applications sharp at
 fractional display scales. At 4K/125%, X11 sees 3840x2160 with 120-DPI fonts,
 rather than an enlarged 3072x1728 framebuffer. This matches the previous
 Hyprland force-zero-scaling behavior. Changing this option requires a new login.
-WinApps' Windows desktop scale is 125% for its next viewer connection.
-Under Umbriel, WinApps maps its viewer normally and then applies compositor
-fullscreen. This avoids the pinned compositor's initial X11 fullscreen path,
-which can report a visible viewer while rendering only wallpaper. Opening
-Windows again switches to and focuses the existing connection.
+
+WinApps uses native Wayland for both the full Windows desktop and standalone
+apps. Umbriel floats the desktop viewer and applies fullscreen after the
+window appears, according to the WinApps settings. Opening Windows again
+switches to and focuses the existing connection. Standalone apps share a
+separate RemoteApp connection and tile alongside Linux applications.
 
 ## Hardware and locking
 
