@@ -144,9 +144,9 @@ in {
     "XF86AudioPrev" = control "media previous";
   } // {
     "Mod+Shift+Escape" = spawn stopRecordingCommand;
-    "F1" = spawn lockCommand;
-    "Mod+Ctrl+L" = spawn lockCommand;
-    "Ctrl+Alt+L" = { action = "spawn:${lockCommand}"; allow_when_locked = true; repeat = false; };
+    "F1" = (spawn lockCommand) // { allow_when_locked = true; };
+    "Mod+Ctrl+L" = (spawn lockCommand) // { allow_when_locked = true; };
+    "Ctrl+Alt+L" = (spawn lockCommand) // { allow_when_locked = true; };
     "F7" = spawn displayCycleCommand;
     "XF86Display" = spawn displayCycleCommand;
     "F8" = spawn "${displayCycleCommand} input";

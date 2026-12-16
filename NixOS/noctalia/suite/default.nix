@@ -50,6 +50,9 @@ let
           --who="Noctalia lock" --why="Keep the locked desktop awake while displays are off" \
           "$0" --inhibited
       fi
+      gen_file="''${XDG_RUNTIME_DIR:-/tmp}/noctalia-lock-and-blank.gen"
+      gen="$$-$(date +%s%N)"
+      printf '%s\n' "$gen" > "$gen_file"
       noctalia msg session lock
       # Noctalia waits for an acknowledged safe lock frame before powering off.
       noctalia msg dpms-off
@@ -66,7 +69,9 @@ let
       # Release the lid inhibitor when a keyboard wakes the displays, or when
       # the compositor exits. Pointer activity does not power them back on.
       while screens_off; do sleep 0.5; done
-      "$HOME/.local/bin/night-look" keys-back || true
+      if [ "$(cat "$gen_file" 2>/dev/null || true)" = "$gen" ]; then
+        "$HOME/.local/bin/night-look" keys-back || true
+      fi
     '';
   };
   greeter = pkgs.noctalia-greeter;

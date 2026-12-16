@@ -1371,12 +1371,17 @@ in
       # screen black the moment it was unlocked in the morning, 2026-11-04)
       flock -w 15 9 || exit 0
 
-      # Umbriel tells of its lock only in its log: the last "session is locked"
-      # or "session unlocked" of the compositor running now.  (Its lines carry
-      # colour codes: no brackets in the pattern.)
+      # Umbriel's lock state: query Noctalia directly (fast, and survives
+      # systemd --user re-exec during nixos-rebuild switch).  Fall back to
+      # umbriel's own journal only if Noctalia IPC is unavailable.
       umbriel_session() { [ "''${XDG_CURRENT_DESKTOP:-}" = umbriel ]; }
       umbriel_locked() {
-        local run
+        local status run
+        if status=$(timeout 2 noctalia msg status 2>/dev/null) \
+           && printf '%s\n' "$status" | grep -qE '"locked"[[:space:]]*:[[:space:]]*(true|false)'; then
+          printf '%s\n' "$status" | grep -qE '"locked"[[:space:]]*:[[:space:]]*true'
+          return
+        fi
         run=$(systemctl --user show -p InvocationID --value umbriel.service 2>/dev/null)
         [ -n "$run" ] || return 1
         journalctl --user -u umbriel.service _SYSTEMD_INVOCATION_ID="$run" -n 1 \
@@ -1444,6 +1449,18 @@ in
       }
       export -f screens_dark
 
+      stop_waiter() {
+        local old_pid
+        old_pid=$(cat "$state/waiter.pid" 2>/dev/null || true)
+        rm -f "$state/waiter.pid"
+        case "$old_pid" in
+          ""|*[!0-9]*) return 0 ;;
+        esac
+        if tr '\0' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null | grep -q 'waiter\.gen'; then
+          kill "$old_pid" 2>/dev/null || true
+        fi
+      }
+
       lock_now() {
         locked && return 0
         if umbriel_session; then
@@ -1471,6 +1488,9 @@ in
       case "''${1:-}" in
         on)
           if lock_now; then
+            gen="$$-$(date +%s%N)"
+            printf '%s\n' "$gen" > "$state/waiter.gen"
+            stop_waiter
             blank
             keys_dark
             # UNLOCKED, PUT BACK -- however the lock came (idle, F1, Mod+L). Only
@@ -1478,15 +1498,42 @@ in
             # idle: unlocked, its contrast stayed at 0 under a "100%" brightness
             # (2026-11-12: "After unlock the screen, the brightness is low even
             # 100%"). A waiter of its own, the lock (fd 9) not held by it.  It
-            # also puts the keyboard's lights back the moment a key wakes the
-            # screens: a lock from F1 is no idle, so swayidle's resume never
-            # comes (2026-11-23: "the keyboard light come back takes a while" --
-            # it came only after the unlock).
-            setsid bash -c 'while locked; do
-                              umbriel_session && ! screens_dark && "$0" keys-back
-                              sleep 1
-                            done
-                            exec "$0" off' "$0" 9>&- >/dev/null 2>&1 < /dev/null &
+            # keeps the keyboard's lights synced with the screens while locked:
+            # waits for async `noctalia msg dpms-off` to land before polling,
+            # restores lights on wake, and re-darkens if screens blank again
+            # while still locked.  A generation token prevents superseded waiters
+            # or queued subcommands from undoing a newer `night-look on`.
+            setsid bash -c '
+              state=$1
+              gen=$2
+              [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$gen" ] || exit 0
+              printf "%s\n" "$$" > "$state/waiter.pid"
+              if umbriel_session; then
+                # noctalia msg dpms-off returns once scheduled and powers off
+                # outputs asynchronously once a safe lock frame is rendered.
+                for _ in $(seq 1 40); do
+                  [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$gen" ] || exit 0
+                  screens_dark && break
+                  locked || break
+                  sleep 0.1
+                done
+              fi
+              was_dark=1
+              while [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$gen" ] && locked; do
+                if umbriel_session; then
+                  if screens_dark; then
+                    [ "$was_dark" -eq 0 ] && "$0" keys-dark "$gen"
+                    was_dark=1
+                  else
+                    [ -e "$state/keys-dark" ] && "$0" keys-back "$gen"
+                    was_dark=0
+                  fi
+                fi
+                sleep 1
+              done
+              [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$gen" ] || exit 0
+              exec "$0" off "$gen"
+            ' "$0" "$state" "$gen" 9>&- >/dev/null 2>&1 < /dev/null &
           else
             notify-send -a Display -i dialog-warning -t 6000 "Lock failed" \
               "The screen did not lock; it was left as it was." >/dev/null 2>&1 || true
@@ -1495,19 +1542,31 @@ in
         leave) [ -e "$dropin" ] && { flock -u 9; exec "$0" on; } ;;
         idle)  [ -e "$dropin" ] && locked && blank ;;
         dim)   dim ;;
-        keys-dark) keys_dark ;;
-        keys-back) keys_back ;;
+        keys-dark)
+          if [ "$#" -lt 2 ] || [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$2" ]; then
+            keys_dark
+          fi
+          ;;
+        keys-back)
+          if [ "$#" -lt 2 ] || [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$2" ]; then
+            keys_back
+          fi
+          ;;
         off)
+          if [ "$#" -ge 2 ] && [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" != "$2" ]; then
+            exit 0
+          fi
           restore
           if umbriel_session; then
+            off_gen=$(cat "$state/waiter.gen" 2>/dev/null || true)
             # Once the screens are on (a key wakes them, the pointer does not;
             # a second for the wake to land): the keyboard's lights back, and A
             # MONITOR THAT DRAWS NOTHING put on the record (2026-11-23: after 2.5
             # days locked the monitor was lit but no frame reached it;
             # re-plugging its cable set it going again).
             ( sleep 1
-              if ! screens_dark; then
-                keys_back
+              if [ "$(cat "$state/waiter.gen" 2>/dev/null || true)" = "$off_gen" ] && ! screens_dark; then
+                "$0" keys-back "$off_gen"
                 timeout 8 umbriel settle >/dev/null 2>&1 \
                   || logger -t night-look "woken, but umbriel drew no frame on every" \
                        "output within 8 s -- re-plug the monitor's cable to reset it"
