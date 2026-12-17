@@ -11,6 +11,13 @@
 - **Fresh over long**: Long sessions re-read their whole conversation on every step. Prefer a hand-off note plus a fresh session (`/clear`) at milestones over letting one session grow.
 - **Remind the user**: The user does not keep track of when to clear. At each milestone (pushed with CI green, or a finished task), write the hand-off note without being asked, then end the reply with the line: "Hand-off note written -- good moment to /clear."
 - **Runs left going at /clear**: A gate or other long run keeps going after /clear (it is a systemd unit), but no session is waiting for it. Before suggesting /clear, start a desktop alert for its end (a small `systemd-run --user` unit that waits for the run's unit, then `notify-send`), and tell the user that `trident-status` shows what is running, the gate's progress and the uncommitted worktrees.
+- **One session per hand-off note**: A session that starts work from a hand-off note first writes a line at its top: "Worked by: <session name>, since <date time>". If such a line is already there and that session is still open (`trident-status` counts open sessions; ask the user if unsure), stop and ask the user; never work the same note, trees or gate in parallel. Remove the line when leaving. "resume" in a fresh session means the project the user names; if none is named, ask which one.
+
+## Local-Model Sessions (Ollama: qwen, gpt-oss, gemma)
+- **Never push, rebuild or deploy**: A session running on a local model may read, edit, test and commit locally, but never runs `git push`, `push.sh`, `rebuild.sh`, `nixos-rebuild` or anything that changes the running system. It stops and reports; a Claude session or the user does that step.
+- **Verify before claiming**: Read the actual result (log totals, the `.fail` file, `git status`) before saying anything passed, is green or works.
+- **Keep the context small**: Pipe long output through `tail`/`head`; local context windows fill fast ("Prompt is too long").
+- **GPU**: A local model fills the GPU; do not run one beside a trident gate unless the user says so (gate 305's three segfaults came from a full GPU).
 
 ## Usage Budget (trial for a move from Max to Pro, from 2026-12-17)
 - **Wait by notification**: Wait for gates, CI and other long runs with one background task that reports when it ends. Never poll with repeated status checks or sleep loops: every check re-reads the whole conversation.
