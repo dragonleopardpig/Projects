@@ -600,6 +600,7 @@ window.OsdWindow .OsdBar block {
     padding: 0 6px;
     color: #ffd700;
     &:hover { background: rgba(255, 105, 180, 0.15); }
+    label { font-size: 24px; }
 }
 
 window.OsdWindow .OsdBar block.filled {

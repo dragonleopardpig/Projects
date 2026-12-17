@@ -5,6 +5,6 @@ export default function LlamaButton() {
         className="LlamaButton"
         tooltipText="Toggle Llama Server"
         onClicked={() => toggleLlama()}>
-        <label label="🦙" />
+        <label label="🦙" className="LlamaIcon" />
     </button>;
 }
