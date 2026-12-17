@@ -7273,3 +7273,22 @@ print(comparison_result)
 : 4     True
 : dtype: bool
 
+* AI Agent
+  Workflow & Keybindings
+
+  1. In Sioyek (tiled alongside Emacs):
+      • Select text → press E (_emacs_send_text) to send the selection + book/page to Emacs Study AI.
+      • Press S (_emacs_send_rect) and drag a rectangle → crops the PDF region as a pure-vector .svg (plus a 300-DPI .png strictly for vision models) and sends it to
+      Emacs Study AI. Pressing E and S on the same book/page merges text + vector snapshot together.
+  2. In Emacs (C-c n prefix, emacs/lisp/init-study.el:571-580):
+      • C-c n o (my/study-open): Opens the rendered *xwidget-webkit: Emacs Study AI* pane on the right (syncing Emacs light/dark theme colors).
+      • Pick Antigravity (agy), Codex (codex), or Claude Code (claude) in the top dropdown (C-c n g), and ask questions in the composer (Enter sends, Shift+Enter
+      newline).
+      • Answers render in Markdown with offline vector KaTeX math, syntax-highlighted code blocks, and sanitized inline vector <svg> diagrams; zooming (+/− or Ctrl+
+      Wheel) and clicking any figure/PDF snapshot opens a Vector Lightbox that re-rasterizes cleanly without blur.
+      • Click Save to Org on any answer (or Save Thread) to convert Markdown + LaTeX + tables + vector SVGs + PDF [[sioyek:...::page]] source backlink via pandoc into
+      your active/chosen Org file (C-c n t).
+      • C-c n s (my/study-send-region): Send active Emacs/pdf-tools selection directly.
+      • C-c n h (my/study-browse-sioyek-highlights) / C-c n b (my/study-import-book-highlights): Reads your shared ~/.local/share/sioyek/local.db & shared.db via
+      Emacs 31's native read-only SQLite to open in Sioyek, ask Study AI, or import highlights/notes into Org.
+      • C-c n q (my/study-stop): Cleanly closes the WebKit pane and backend server (plus cleanup on kill-emacs-hook).
