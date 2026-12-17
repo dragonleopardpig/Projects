@@ -1,4 +1,4 @@
-import { App } from "astal/gtk3";
+import { toggleLlama } from "../lib/llama"
 
 export default function LlamaButton() {
     return <button
@@ -6,7 +6,7 @@ export default function LlamaButton() {
         tooltipText="Toggle Llama Server"
         setup={(self) => {
             self.clicked.connect(() => {
-                App.request("toggle-llama");
+                toggleLlama();
             });
         }}>
         <label label="🦙" />

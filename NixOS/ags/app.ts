@@ -6,34 +6,9 @@ import ControlCenter from "./widget/ControlCenter"
 import AppDrawer from "./widget/AppDrawer"
 import WeatherPopup from "./widget/WeatherPopup"
 import Osd, { showBrightnessOsd } from "./widget/Osd"
-import { execSync, spawn } from "child_process"
+import { toggleLlama } from "./lib/llama"
 
-// Helper to check if the llama server is running
-function isLlamaRunning() {
-    try {
-        const result = execSync("pgrep -f ollama serve", { encoding: "utf-8" });
-        return result.trim().length > 0;
-    } catch {
-        return false;
-    }
-}
-
-// Toggle the llama server
-function toggleLlama() {
-    if (isLlamaRunning()) {
-        // Kill the process
-        execSync("pkill -f ollama serve");
-        return "llama stopped";
-    } else {
-        // Start in detached mode
-        const p = spawn("ollama", ["serve"], {
-            detached: true,
-            stdio: "ignore",
-        });
-        p.unref();
-        return "llama started";
-    }
-}
+// ... remove isLlamaRunning, toggleLlama, start/stop definitions
 
 // GTK3's CSS parser doesn't understand `@charset` and bails on the whole
 // stylesheet if it sees one. Sass emits it automatically when the SCSS source
@@ -57,8 +32,8 @@ App.start({
                 res(`invalid brightness: ${percent}`)
             }
         } else if (req === "toggle-llama") {
-            const msg = toggleLlama();
-            res(msg);
+            toggleLlama();
+            res("toggle complete");
         } else {
             res(`unknown: ${req}`)
         }

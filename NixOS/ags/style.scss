@@ -592,7 +592,13 @@ window.OsdWindow .OsdBar block {
     border: none;
 }
 
-window.OsdWindow .OsdBar block.filled {
-    background: #ffd700;
+
+/* Llama button styling */
+.LlamaButton {
+    background: transparent;
+    border: none;
+    padding: 0 6px;
+    color: #ffd700;
+    &:hover { background: rgba(255, 105, 180, 0.15); }
 }
 
