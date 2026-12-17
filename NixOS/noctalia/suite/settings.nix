@@ -1,8 +1,8 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, agentOpenCommand, killWindowCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, agentOpenCommand, killWindowCommand, ollamaToggleCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "luciole" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
-  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "umbriel-shaders" "kitty-control" "screen-toolkit" "kill-window" "display-orientation" "session" ];
+  barEnd = [ "media" "weather" "clock" "control-center" "privacy" "caffeine" "always-on" "volume" "network" "bluetooth" "battery" "notifications" "keyboard_layout" "tray" "syncthing-status" "rsync-status" "rclone-status" "backup-status" "gpu-status" "umbriel-displays" "umbriel-shaders" "kitty-control" "screen-toolkit" "kill-window" "ollama" "display-orientation" "session" ];
   # PIN / UNPIN (suite/tray-drawer-unpinned-widgets.patch): right click on any icon opens
   # Noctalia's native menu (the tray's look) with the icon's own right-click action first (if
   # it has one) and "Unpin from bar".  An unpinned icon moves into the tray's down-arrow
@@ -281,6 +281,13 @@ in
       type = "local/display-orientation:bar";
       color = barAccents.turquoise;
       actions.left = "exec ${displayOrientationCommand}";
+    };
+    ollama = {
+      type = "custom_button";
+      glyph = "brain";
+      tooltip = "Ollama: click to start or stop";
+      color = barAccents.vividSky;
+      actions.left = "exec ${ollamaToggleCommand}";
     };
     session.color = "#FFFFFF/#102B2B";
     # Plugin bar widgets (see plugins.enabled above).  A plugin's resting colour is this

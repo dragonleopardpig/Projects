@@ -3312,7 +3312,7 @@ in
       modules-right = [
         "privacy"
         "network" "wireplumber" "pulseaudio/slider" "battery"
-        "idle_inhibitor" "custom/ollama" "keyboard-state"
+        "idle_inhibitor" "keyboard-state"
         "tray" "custom/weather" "clock" "custom/lunar" "custom/holiday" "custom/notification" "custom/power"
       ];
 
@@ -3564,25 +3564,6 @@ in
         escape = true;
       };
 
-      "custom/ollama" = {
-        format-icon = "{}";
-        tooltip-format = "{tooltip}";
-        return-type = "json";
-        exec = ''${pkgs.jq}/bin/jq -rn '
-          try (
-            capture("^(?:active|inactive)") | .[0] as \$s |
-            if \$s == "active" then
-              { icon: "<span opacity=\"1\">🦙</span>", tooltip: "Ollama running · right-click to stop" }
-            else
-              { icon: "<span opacity=\"0.35\">☹️</span>", tooltip: "Ollama stopped · click to start" }
-            end
-          ) catch { icon: "?", tooltip: "ollama.status unknown" }
-        '';
-        interval = 15;
-        on-click = "systemctl --user restart ollama.service";
-        on-click-right = "systemctl --user status ollama.service";
-      };
-
       "custom/power" = {
         format = "⏻";
         tooltip-format = "Power menu (wlogout)";
@@ -3747,7 +3728,6 @@ in
     # mere overlay, and authenticates through libpam against the clean
     # /etc/pam.d/swaylock stack.
     swaylock
-    jq
     # sioyek-python-extensions has to go in the python environment, not beside
     # it: its scripts are run as `python -m sioyek.<name>`, so the module must
     # be importable by the python3 on PATH. Installing the package on its own

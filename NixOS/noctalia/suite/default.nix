@@ -167,6 +167,19 @@ let
       exec python3 ${./kill-window.py} "$@"
     '';
   };
+  # The bar's Ollama button: a click starts or stops the user's ollama.service (a USER unit,
+  # ~/.config/systemd/user/ollama.service), and says which in a notification.
+  ollamaToggle = pkgs.writeShellApplication {
+    name = "noctalia-ollama-toggle";
+    runtimeInputs = [ pkgs.systemd pkgs.libnotify ];
+    text = ''
+      if systemctl --user is-active -q ollama.service; then
+        systemctl --user stop ollama.service && notify-send "Ollama stopped"
+      else
+        systemctl --user start ollama.service && notify-send "Ollama started"
+      fi
+    '';
+  };
   sgHolidaysUpdate = pkgs.writeShellApplication {
     name = "sg-holidays-update";
     runtimeInputs = [ pkgs.python3 ];
@@ -1051,6 +1064,7 @@ PY
     lucioleIcon = "${luciole}/share/icons/hicolor/scalable/apps/dev.noctalia.luciole.svg";
     lucioleCommand = lib.getExe luciole;
     killWindowCommand = lib.getExe killWindow;
+    ollamaToggleCommand = lib.getExe ollamaToggle;
     agentOpenCommand = lib.getExe agentOpen;
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";
     displayOrientationCommand = lib.getExe displayOrientation;

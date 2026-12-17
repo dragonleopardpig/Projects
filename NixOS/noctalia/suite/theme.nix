@@ -82,6 +82,7 @@ in {
     lemon = "#FFF57A/#6E6934";
     mint = "#9CFFD0/#436E59";
     springBud = "#C4FF7A/#546E34";
+    vividSky = "#3DD8FF/#03586D";  # the Ollama button (2026-12-17): of the hues tried, the bar check passed only this and a pale lime
     lilac = "#E6A3FF/#63466E";
     bubblegum = "#FF9AE0/#6E4260";
     coral = "#FF8A8A/#6E3B3B";
