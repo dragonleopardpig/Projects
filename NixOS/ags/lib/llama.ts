@@ -1,28 +1,21 @@
-import { exec } from "astal"
+import { execAsync } from "astal"
 
-const LlamaPath = "/home/thinky/.local/bin/ollama"
+const SVC = "ollama.service"
 
-export function isLlamaRunning(): boolean {
+async function isLlamaRunning(): Promise<boolean> {
     try {
-        const out = exec(`pgrep -x ${LlamaPath}`).trim()
-        return out.length > 0
+        const out = await execAsync(["systemctl", "--user", "is-active", SVC])
+        return out.trim() === "active"
     } catch {
         return false
     }
 }
 
-export function startLlama(): void {
-    exec(`${LlamaPath} serve > /dev/null 2>&1 &`)
-}
-
-export function stopLlama(): void {
-    exec(`pkill -x ${LlamaPath}`)
-}
-
-export function toggleLlama(): void {
-    if (isLlamaRunning()) {
-        stopLlama()
-    } else {
-        startLlama()
+export async function toggleLlama(): Promise<void> {
+    const running = await isLlamaRunning()
+    try {
+        await execAsync(["systemctl", "--user", running ? "stop" : "start", SVC])
+    } catch (e) {
+        console.error("toggle ollama failed:", e)
     }
 }

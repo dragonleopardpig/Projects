@@ -8,8 +8,6 @@ import WeatherPopup from "./widget/WeatherPopup"
 import Osd, { showBrightnessOsd } from "./widget/Osd"
 import { toggleLlama } from "./lib/llama"
 
-// ... remove isLlamaRunning, toggleLlama, start/stop definitions
-
 // GTK3's CSS parser doesn't understand `@charset` and bails on the whole
 // stylesheet if it sees one. Sass emits it automatically when the SCSS source
 // contains non-ASCII characters (our box-drawing comments).
@@ -32,8 +30,8 @@ App.start({
                 res(`invalid brightness: ${percent}`)
             }
         } else if (req === "toggle-llama") {
-            toggleLlama();
-            res("toggle complete");
+            toggleLlama().catch(() => {});
+            res("ok");
         } else {
             res(`unknown: ${req}`)
         }

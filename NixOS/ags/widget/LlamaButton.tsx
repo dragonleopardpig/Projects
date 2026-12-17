@@ -4,11 +4,7 @@ export default function LlamaButton() {
     return <button
         className="LlamaButton"
         tooltipText="Toggle Llama Server"
-        setup={(self) => {
-            self.clicked.connect(() => {
-                toggleLlama();
-            });
-        }}>
+        onClicked={() => toggleLlama()}>
         <label label="🦙" />
     </button>;
 }
