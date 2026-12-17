@@ -9,3 +9,9 @@
 - **Read first**: A new session working on a project reads that project's hand-off note before anything else, if it has one. trident-optics: `/home/thinky/Projects/trident-optics/attachment/HANDOFF.md` (private, not in git).
 - **Write before leaving**: When the user asks for a hand-off, before a long pause, or at a milestone, overwrite the note: state now (pushed commit, gate, CI), work in progress (worktrees and uncommitted changes, with what each holds), next steps in order, traps. Keep it short (under ~150 lines) and one line per paragraph or list item.
 - **Fresh over long**: Long sessions re-read their whole conversation on every step. Prefer a hand-off note plus a fresh session (`/clear`) at milestones over letting one session grow.
+
+## Usage Budget (trial for a move from Max to Pro, from 2026-12-17)
+- **Wait by notification**: Wait for gates, CI and other long runs with one background task that reports when it ends. Never poll with repeated status checks or sleep loops: every check re-reads the whole conversation.
+- **Read summaries, not logs**: For gate and test results read the totals, the `.fail` file and the failing lines (`tail`, `grep`), never whole logs.
+- **One main session**: Run one main session at a time unless the user asks for parallel work. Start subagents only when they keep bulk reading out of the main session; they run on Sonnet (`CLAUDE_CODE_SUBAGENT_MODEL`).
+- **Opus for thinking, Sonnet for doing**: The default model is `opusplan`: Opus in plan mode, Sonnet otherwise. Plan design, physics and hard bugs in plan mode; do routine fixes, tests, guides and docs outside it.
