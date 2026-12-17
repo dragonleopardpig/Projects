@@ -14,6 +14,7 @@ import SystemdFailed from "./SystemdFailed"
 import KeyboardState from "./KeyboardState"
 import Mpris from "./Mpris"
 import Power from "./Power"
+import LlamaButton from "./LlamaButton"
 import Notification from "./Notification"
 import ControlButton from "./ControlButton"
 import AppDrawerButton from "./AppDrawerButton"
@@ -62,6 +63,7 @@ export default function Bar(gdkmonitor: Gdk.Monitor, index: number) {
                 <IdleInhibitor />
                 <PrintQueue />
                 <ControlButton />
+                <LlamaButton />
                 <SysTray />
                 <Power />
             </box>
