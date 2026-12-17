@@ -10,6 +10,7 @@
 - **Write before leaving**: When the user asks for a hand-off, before a long pause, or at a milestone, overwrite the note: state now (pushed commit, gate, CI), work in progress (worktrees and uncommitted changes, with what each holds), next steps in order, traps. Keep it short (under ~150 lines) and one line per paragraph or list item.
 - **Fresh over long**: Long sessions re-read their whole conversation on every step. Prefer a hand-off note plus a fresh session (`/clear`) at milestones over letting one session grow.
 - **Remind the user**: The user does not keep track of when to clear. At each milestone (pushed with CI green, or a finished task), write the hand-off note without being asked, then end the reply with the line: "Hand-off note written -- good moment to /clear."
+- **Runs left going at /clear**: A gate or other long run keeps going after /clear (it is a systemd unit), but no session is waiting for it. Before suggesting /clear, start a desktop alert for its end (a small `systemd-run --user` unit that waits for the run's unit, then `notify-send`), and tell the user that `trident-status` shows what is running, the gate's progress and the uncommitted worktrees.
 
 ## Usage Budget (trial for a move from Max to Pro, from 2026-12-17)
 - **Wait by notification**: Wait for gates, CI and other long runs with one background task that reports when it ends. Never poll with repeated status checks or sleep loops: every check re-reads the whole conversation.
