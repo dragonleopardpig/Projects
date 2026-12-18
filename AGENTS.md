@@ -4,6 +4,7 @@
 - **Always Commit & Push**: When completing configuration changes, features, or fixes, always commit changes with descriptive commit messages and push to `origin/main`.
 - **Make Available to All Hosts**: When modifying NixOS flake configurations (`/home/thinky/Projects/NixOS`), ensure changes are compatible with and evaluated for all hosts (`CRUCIAL-SSD`, `X299-SSD`, `M90aPro`, `PortableSSD`).
 - **NixOS Verification**: Rebuild and test locally on the active machine using `rebuild.sh switch` (or `rebuild.sh boot` on PortableSSD).
+- **Rebuild instructions**: Whenever a change needs a NixOS rebuild and it has not been completed, say so in the final reply and give the exact commands for the active host. Include any required flake input updates, how to verify the installed version, and whether to restart the app or reboot.
 
 ## Hand-off Notes (fresh sessions)
 - **Read first**: A new session working on a project reads that project's hand-off note before anything else, if it has one. trident-optics: `/home/thinky/Projects/trident-optics/attachment/HANDOFF.md` (private, not in git).
