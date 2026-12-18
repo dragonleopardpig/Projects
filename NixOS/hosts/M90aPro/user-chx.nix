@@ -25,12 +25,6 @@
 let
   imp = config.custom.impermanence;
   shared = "/home/shared";
-  # thinky's ~/Sync -> /home/shared/plum, scripts pointed at the shared folders.
-  plumRefresh = pkgs.writeShellApplication {
-    name = "plum-refresh";
-    runtimeInputs = with pkgs; [ coreutils findutils gnugrep gnused ];
-    text = lib.removePrefix "#!/usr/bin/env bash\n" (builtins.readFile ../../scripts/plum-refresh.sh);
-  };
 in
 {
   users.users.chx = {
@@ -57,9 +51,10 @@ in
   # Folders both users work in (USER 2026-12-11).  setgid keeps the group on
   # everything created inside, and the default ACL gives the group read/write
   # whatever the umask (files copied in with mode 644 come in group read-only:
-  # chmod g+w them).  thinky's own ~/Sync stays private.
-  #   plum       the Plum Blossom files, laid out as thinky's ~/Sync (cuts,
-  #              guide, plum-blossom-act2/ scripts); chx's ~/Sync points here
+  # chmod g+w them).
+  #   plum       the Plum Blossom files (cuts, guide, plum-blossom-act2/
+  #              scripts): ~/Sync for BOTH users and Syncthing's "Shared Files"
+  #              here, so it is the same folder as CRUCIAL-SSD's ~/Sync (below)
   #   plum-work  models and intermediate frames (CRUCIAL-SSD keeps them in
   #              ~/.local/state/plum-work), shared so either user can go on
   #              with the other's cut.  Installed 2026-12-12: models/ (LaMa,
@@ -68,14 +63,33 @@ in
   #              uv Python in python/ -- a venv on thinky's own uv Python
   #              would not start for chx (it links into thinky's home).
   #              check_enhance.py runs one frame through all of it.
-  # `plum-refresh` (scripts/plum-refresh.sh, run as thinky) copies what is new
-  # in ~/Sync (reflinks, one way) and re-points the copied scripts from thinky's
-  # paths to these two folders (USER 2026-12-12: "/home/shared/plum").
   systemd.tmpfiles.rules = lib.concatMap (dir: [
     "d ${dir} 2770 thinky shared -"
     "a+ ${dir} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
   ]) [ shared "${shared}/plum" "${shared}/plum-work" ];
-  environment.systemPackages = [ plumRefresh ];
+
+  # One Plum folder (USER 2026-12-18: what changed in ~/Sync never reached the
+  # shared folder, and back).  Until then thinky's ~/Sync was a second copy and
+  # `plum-refresh` copied it in one way, by hand.  Now Syncthing syncs the
+  # shared folder itself with CRUCIAL-SSD's ~/Sync, and thinky's ~/Sync links
+  # to it, as chx's does: one set of files for thinky, chx and CRUCIAL-SSD.
+  #   ignorePerms  CRUCIAL-SSD sends mode 0644; files Syncthing writes here
+  #                take the folder's default ACL instead (group read/write).
+  #   trashcan     what CRUCIAL-SSD deletes or replaces stays 30 days in
+  #                .stversions, so chx's work is never lost to a far-off delete.
+  # .stignore in the folder (local, not synced) keeps plum-blossom-act2/ here:
+  # CRUCIAL-SSD's ~/Sync has not held it since 2026-12-12.
+  services.syncthing.settings.folders.shared-files = {
+    path = lib.mkForce "${shared}/plum";
+    ignorePerms = true;
+    versioning = {
+      type = "trashcan";
+      params.cleanoutDays = "30";
+    };
+  };
+  home-manager.users.thinky = hm: {
+    home.file."Sync".source = hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum";
+  };
 
   # Its own build/package caches under /var/cache/dev/chx (thinky's are 0700).
   custom.impermanence.extraDevScratchUsers = [ "chx" ];
@@ -92,7 +106,7 @@ in
       inputs.noctalia-suite.homeManagerModules.suite
     ];
     # The Plum Blossom guide (~/Sync/Plum_Blossom_hybrid_pipeline.md) names
-    # ~/Sync and ~/Sync/plum-blossom-act2: for chx that is the shared copy.
+    # ~/Sync and ~/Sync/plum-blossom-act2: the shared folder, as for thinky.
     home.file."Sync".source = hm.config.lib.file.mkOutOfStoreSymlink "${shared}/plum";
   };
 }

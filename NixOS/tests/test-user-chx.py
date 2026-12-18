@@ -86,12 +86,20 @@ for d in ["/home/shared", "/home/shared/plum", "/home/shared/plum-work"]:
     check(f"a+ {d} - - - - default:user::rwx,default:group::rwx,default:mask::rwx,default:other::---"
           in facts["tmpfiles"], f"no group default ACL on {d}")
 check("Sync" in hm_chx["files"], "chx lacks the guide path ~/Sync")
-check("Sync" not in hm_thinky["files"], "thinky's ~/Sync is managed (it must stay thinky's own)")
+# One Plum folder (USER 2026-12-18): both users' ~/Sync is the shared folder, which Syncthing syncs.
+check("Sync" in hm_thinky["files"], "thinky's ~/Sync is not linked to the shared folder")
+sync = facts["syncFolder"]
+check(sync["M90aPro"]["path"] == "/home/shared/plum", f"M90aPro syncs {sync['M90aPro']['path']}, not the shared folder")
+check(sync["M90aPro"]["ignorePerms"] is True, "M90aPro applies CRUCIAL-SSD's 0644 modes (chx could not write)")
+check(sync["M90aPro"]["versioning"] == "trashcan", "M90aPro keeps no trashcan for far-off deletes")
+for h, f in sync.items():
+    if h != "M90aPro":
+        check(f["path"] == "/home/thinky/Sync", f"{h} syncs {f['path']}")
 # The scripts moved into the shared ~/Sync copy (plum/plum-blossom-act2): no old link or folder.
 check("Projects/plum-blossom-act2" not in hm_chx["files"], "chx still links ~/Projects/plum-blossom-act2")
 check(not any("plum-blossom-act2" in r for r in facts["tmpfiles"]), "tmpfiles still create /home/shared/plum-blossom-act2")
-# plum-refresh: M90aPro only (it serves the shared folder).
-check(facts["plumRefreshOnHosts"] == ["M90aPro"], f"plum-refresh on {facts['plumRefreshOnHosts']}")
+# plum-refresh (the one-way copy) is gone: there is one folder now.
+check(facts["plumRefreshOnHosts"] == [], f"plum-refresh still on {facts['plumRefreshOnHosts']}")
 
 # uv for every user on every host (the guide's uvx).
 check(all(facts["uvOnHosts"].values()), f"uv missing on {[h for h, v in facts['uvOnHosts'].items() if not v]}")

@@ -38,6 +38,11 @@ let
     hostsWithSharedGroup = lib.attrNames (lib.filterAttrs (_: c: c.config.users.groups ? shared) configs);
     plumRefreshOnHosts = lib.attrNames (lib.filterAttrs (_: c:
       lib.any (p: lib.getName p == "plum-refresh") c.config.environment.systemPackages) configs);
+    syncFolder = lib.mapAttrs (_: c: let f = c.config.services.syncthing.settings.folders.shared-files; in {
+      inherit (f) path;
+      ignorePerms = f.ignorePerms or false;
+      versioning = f.versioning.type or null;
+    }) configs;
     uvOnHosts = lib.mapAttrs (_: c: lib.any (p: lib.getName p == "uv") c.config.environment.systemPackages) configs;
   };
 in
