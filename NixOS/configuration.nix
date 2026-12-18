@@ -1363,6 +1363,11 @@ in
     noto-fonts-color-emoji
     wqy_microhei
     wqy_zenhei
+    # Static CJK faces for trident's drawing PDFs (traditional Chinese, Japanese). noto-fonts-cjk-*
+    # ship only the variable *-VF.otf.ttc, which matplotlib embeds at Thin weight; Source Han Sans
+    # (family "Source Han Sans TC", Regular) and IPAexGothic are static.
+    source-han-sans
+    ipaexfont
     # Latin Modern Math is the OpenType successor to Computer Modern, so LaTeX in
     # Sioyek's note boxes (and \mathcal in particular) matches what TeX produces.
     lmodern
