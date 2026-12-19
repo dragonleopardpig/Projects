@@ -207,9 +207,19 @@ let
   '';
   agentStatus = pluginInputs.agent-status.packages.${system}.helper;
   # Super+A and the AI widget: agy as an ordinary tiled window, or the one already open.
-  # Closing it ends agy; the next open resumes the conversation (--continue).
+  # Closing it ends agy; the next open runs `agy update` (best-effort so offline/errors do not
+  # block launch) and then resumes the conversation (--continue).
   # The helper's `run` starts ~/.local/bin/agy --dangerously-skip-permissions, then these flags.
-  agentCommand = "${lib.getExe agentStatus} run --continue";
+  agentRun = pkgs.writeShellApplication {
+    name = "noctalia-agent-run";
+    text = ''
+      if [ -x "$HOME/.local/bin/agy" ]; then
+        "$HOME/.local/bin/agy" update || true
+      fi
+      exec ${lib.getExe agentStatus} run --continue
+    '';
+  };
+  agentCommand = lib.getExe agentRun;
   agentLaunch = "kitty --class kitty-agent -d ~/Projects -e ${agentCommand}";
   agentOpen = pkgs.writeShellApplication {
     name = "noctalia-agent-open";
@@ -218,8 +228,8 @@ let
       exec bash ${./agent-open.sh} kitty-agent ${lib.escapeShellArg agentLaunch}
     '';
   };
-  # What Super+A and the AI widget start: agy with full permissions, resuming the conversation,
-  # in a kitty with the class agent-open.sh looks for.
+  # What Super+A and the AI widget start: agy update (best-effort), then agy with full
+  # permissions resuming the conversation, in a kitty with the class agent-open.sh looks for.
   agentOpenCheck = pkgs.runCommand "noctalia-agent-open-checked" { } ''
     grep -qF -- ${lib.escapeShellArg (lib.escapeShellArg agentLaunch)} ${lib.getExe agentOpen}
     case ${lib.escapeShellArg agentLaunch} in
@@ -228,13 +238,21 @@ let
     esac
     export HOME=$PWD/home NOCTALIA_AGENT_STATUS_DIR=$PWD/status
     mkdir -p home/.local/bin
-    cat > home/.local/bin/agy <<EOF
-    #!${pkgs.runtimeShell}
-    printf '%s\n' "\$@" > $PWD/args
+    {
+      echo '#!${pkgs.runtimeShell}'
+      cat <<'EOF'
+    printf '%s\n' "$*" >> "$MOCK_CALLS"
+    if [ "''${1:-}" = update ]; then
+      exit "''${MOCK_UPDATE_EXIT:-0}"
+    fi
     EOF
+    } > home/.local/bin/agy
     chmod +x home/.local/bin/agy
-    ${agentCommand}
-    printf -- '--dangerously-skip-permissions\n--continue\n' | cmp - args
+    MOCK_CALLS="$PWD/calls" MOCK_UPDATE_EXIT=0 ${agentCommand}
+    printf 'update\n--dangerously-skip-permissions --continue\n' | cmp - calls
+    : > calls
+    MOCK_CALLS="$PWD/calls" MOCK_UPDATE_EXIT=1 ${agentCommand}
+    printf 'update\n--dangerously-skip-permissions --continue\n' | cmp - calls
     touch $out
   '';
   agentHooks = pluginInputs.agent-status.packages.${system}.hooks;

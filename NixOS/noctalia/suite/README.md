@@ -101,7 +101,8 @@ restarts and rebuilds. From a terminal:
 The **AI** widget beside the workspaces does what **Super+A** does: it opens the
 Antigravity agent (agy) in an ordinary tiled window, or goes to the one already open,
 on whatever workspace it is (`agent-open.sh`). There is no hide: closing the window ends
-agy, and the next open runs `agy --continue`, which resumes the same conversation. It
+agy, and the next open runs `agy update` (best-effort) before launching `agy --continue`,
+which resumes the same conversation. It
 shows **Working**, **Waiting** (a question needs an answer), **Done** or **Error**, in
 its own colour (Waiting and Error stand out). The agent retains fully automatic tool
 permissions.
