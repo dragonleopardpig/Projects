@@ -59,7 +59,7 @@
       packages.${system} = {
         default = suite.suiteSession;
         noctalia = shell;
-        inherit (suite) suiteSession suiteConfig validatedSuite suiteTools drmLauncher lockPowerTest syncSettings agentStatus agentHooks gpuStatus rsyncStatus rcloneStatus displayCycle killWindow sgHolidaysUpdate greeterWallpaper;
+        inherit (suite) suiteSession suiteConfig validatedSuite suiteTools drmLauncher lockPowerTest syncSettings agentStatus agentHooks gpuStatus rsyncStatus rcloneStatus displayCycle killWindow switchUser sgHolidaysUpdate greeterWallpaper;
         umbriel = suite.umbriel;
         greeter = suite.greeter;
       };
@@ -73,6 +73,7 @@
         suite = suite.validatedSuite;
         gpuSelection = suite.gpuSelectionCheck;
         killWindow = suite.killWindowCheck;
+        switchUser = suite.switchUserCheck;
         sgHolidaysUpdate = suite.sgHolidaysUpdateCheck;
         lunarCalendar = suite.lunarCalendarCheck;
         syncSettings = suite.syncSettingsCheck;
@@ -95,7 +96,7 @@
         inherit suite pkgs;
         luciole = luciole.packages.${system}.default;
       };
-      homeManagerModules.suite = { lib, ... }:
+      homeManagerModules.suite = { config, lib, ... }:
         let
           sgHolidayFiles = builtins.readDir ./suite/calendars/sg-holidays;
           sgHolidayDataFiles = lib.mapAttrs' (name: _: {
@@ -106,6 +107,11 @@
             };
           }) sgHolidayFiles;
         in {
+        # The guest account (modules/guest.nix in the NixOS flake) has an empty password:
+        # its lock screen (idle lock, Switch User) has to take one.
+        options.noctaliaSuite.lockscreen.allowEmptyPassword =
+          lib.mkEnableOption "unlocking the Noctalia lock screen with an empty password (passwordless accounts)";
+        config = {
         xdg.configFile."kitty/themes/olo-neon-light.conf".source = suite.kittyPalettes.light;
         xdg.configFile."kitty/themes/olo-neon-dark.conf".source = suite.kittyPalettes.dark;
         xdg.configFile."umbriel/config.toml" = {
@@ -117,7 +123,7 @@
           force = true;
         };
         xdg.configFile."noctalia-suite/noctalia/config.toml" = {
-          source = suite.userShellConfig;
+          source = if config.noctaliaSuite.lockscreen.allowEmptyPassword then suite.guestShellConfig else suite.userShellConfig;
           force = true;
         };
         xdg.configFile."noctalia-suite/noctalia/palettes/OLO-Neon.json" = {
@@ -203,6 +209,7 @@
         home.activation.syncNoctaliaSuite = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
           ${lib.getExe suite.syncSettings} || true
         '';
+        };
       };
     };
 }

@@ -1,4 +1,4 @@
-{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, agentOpenCommand, killWindowCommand, ollamaToggleCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
+{ themeName, wallpaper, barAccents, barLogos, launcherIcon, lucioleIcon, lucioleCommand, agentOpenCommand, killWindowCommand, ollamaToggleCommand, openUrlCommand, displayOrientationCommand, launchGuardCommand, switchUserCommand, kittyTemplate, kittyReloadCommand, btopTemplate, btopReloadCommand, lucioleTemplate, kvantumTemplate, yaziTemplate, yaziReloadCommand }:
 let
   barStart = [ "launcher" "workspaces" "luciole" "agent-status" "umbriel-companion" "notes" "screen-recorder" "taskbar" ];
   barCenter = [ "active_window" ];
@@ -67,6 +67,8 @@ in
     };
     session.actions = [
       { action = "lock"; }
+      # Lock, then go to a free login screen (VTs 1-3); another person logs in beside this desktop.
+      { action = "command"; label = "Switch User"; glyph = "users"; command = switchUserCommand; }
       { action = "logout"; command = "umbriel msg session-quit"; }
       { action = "lock_and_suspend"; }
       { action = "reboot"; countdown_seconds = 5; }

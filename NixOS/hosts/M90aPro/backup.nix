@@ -53,6 +53,7 @@ let
       "/home/*/.cache"
       "/home/*/.local/share/containers" # podman images: pulled again
       "/home/*/.local/share/Trash"
+      "/home/guest" # wiped at each guest login and logout
     ];
     defaults = {
       time = "12:30";

@@ -167,6 +167,23 @@ let
       exec python3 ${./kill-window.py} "$@"
     '';
   };
+  # Switch User (session menu, above Logout): lock, then change to a free login screen
+  # (greetd runs on VTs 1-3, nixos-module.nix).  The same script's `guard` keeps one
+  # desktop per user: a second login of a user goes back to their running desktop.
+  switchUserVts = "1,2,3";
+  switchUserCheck = pkgs.runCommand "noctalia-switch-user-checked" {
+    nativeBuildInputs = [ pkgs.python3 ];
+  } ''
+    python3 ${./test-switch-user.py} ${./switch-user.py}
+    touch $out
+  '';
+  switchUser = pkgs.writeShellApplication {
+    name = "noctalia-switch-user";
+    runtimeInputs = [ shell pkgs.systemd pkgs.libnotify pkgs.python3 ];
+    text = ''
+      exec python3 ${./switch-user.py} --vts ${switchUserVts} "$@"
+    '';
+  };
   # The bar's Ollama button: a click starts or stops the user's ollama.service (a USER unit,
   # ~/.config/systemd/user/ollama.service), and says which in a notification.
   ollamaToggle = pkgs.writeShellApplication {
@@ -1064,7 +1081,7 @@ PY
     [General]
     theme=KvOloNeon-{{ mode }}
   '';
-  shellConfig = toml.generate "noctalia-suite.toml" (import ./settings.nix {
+  shellSettings = import ./settings.nix {
     themeName = theme.name;
     inherit (theme) wallpaper barAccents;
     kittyTemplate = "${shell.src}/assets/templates/kitty/kitty.conf";
@@ -1087,7 +1104,13 @@ PY
     openUrlCommand = lib.getExe' pkgs.xdg-utils "xdg-open";
     displayOrientationCommand = lib.getExe displayOrientation;
     launchGuardCommand = lib.getExe launchGuard;
-  });
+    switchUserCommand = "${lib.getExe switchUser} switch";
+  };
+  shellConfig = toml.generate "noctalia-suite.toml" shellSettings;
+  # The guest account (modules/guest.nix) has an empty password; its lock screen
+  # (idle lock, Switch User) must take that, or the guest is locked out of their desktop.
+  guestShellConfig = toml.generate "noctalia-suite-guest.toml"
+    (lib.recursiveUpdate shellSettings { lockscreen.allow_empty_password = true; });
   configHome = pkgs.runCommand "noctalia-suite-config" { } ''
     mkdir -p $out/noctalia/palettes
     cp ${shellConfig} $out/noctalia/config.toml
@@ -1154,6 +1177,7 @@ PY
     test -f ${displayCycleCheck}
     test -f ${killWindowCheck}
     test -f ${launchGuardCheck}
+    test -f ${switchUserCheck}
     test -f ${sgHolidaysUpdateCheck}
     test -f ${lunarCalendarCheck}
     test -f ${gpuStatusCheck}
@@ -1171,6 +1195,7 @@ PY
     export NOCTALIA_STATE_HOME="$TMPDIR/noctalia-suite-validation"
     export NOCTALIA_CONFIG_HOME=${configHome}
     ${lib.getExe shell} config validate ${shellConfig}
+    ${lib.getExe shell} config validate ${guestShellConfig}
     ${lib.getExe umbriel} config validate -c ${compositorConfig}
     ${lib.getExe umbriel} config validate -c ${userCompositorConfig}
     ${lib.getExe pkgs.foot} --check-config --config=${theme.terminalConfig}
@@ -1196,6 +1221,12 @@ PY
       if [ ! -f /etc/noctalia-suite/session-enabled ]; then
         echo "Install the optional NixOS suite module first; it wires the session and portals." >&2
         exit 1
+      fi
+      # One desktop per user: umbriel.service is a unit of the user's one systemd
+      # manager, so a second login of the same user (another VT's login screen)
+      # goes back to the running desktop instead of starting a second Umbriel.
+      if ! ${lib.getExe switchUser} guard; then
+        exit 0
       fi
       unset HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK NIRI_SOCKET UWSM_ID
       export XDG_CURRENT_DESKTOP=umbriel XDG_SESSION_DESKTOP=umbriel XDG_SESSION_TYPE=wayland
@@ -1236,9 +1267,10 @@ in {
   inherit umbrielShadersPlugin;
   inherit screenToolkitPlugin screenshotMenuPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings greeterWallpapers greeterWallpaper greeterWallpaperCheck sessionEntry syncSettings syncSettingsCheck;
-  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
+  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck switchUser switchUserCheck switchUserVts sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
   userShellConfig = shellConfig;
+  inherit guestShellConfig;
   inherit theme;
 }

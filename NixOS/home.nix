@@ -761,7 +761,9 @@ in
     chmod 644 "$rime_dir/default.custom.yaml" "$rime_dir/rime_ice.custom.yaml" "$rime_dir/lua/google_cloud_pinyin.lua"
 
     (cd "$rime_dir" && ${pkgs.librime}/bin/rime_deployer --set-active-schema rime_ice) || true
-    ${pkgs.librime}/bin/rime_deployer --build "$rime_dir" "$rime_data_dir" "$rime_dir/build" || true
+    ${lib.optionalString config.custom.rime.buildAtActivation ''
+      ${pkgs.librime}/bin/rime_deployer --build "$rime_dir" "$rime_data_dir" "$rime_dir/build" || true
+    ''}
 
     if [ "$fcitx5_was_active" = "1" ]; then
       XDG_RUNTIME_DIR="$user_runtime_dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$user_runtime_dir/bus" \
@@ -4339,6 +4341,17 @@ Please diagnose what caused them and explain how to resolve them."
 
   imports = [
     inputs.walker.homeManagerModules.default
+    {
+      options.custom.rime.buildAtActivation = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Compile the Rime dictionaries during activation (about 10 s).  Off for
+          the guest (modules/guest.nix), whose home is new at every login: fcitx5
+          then compiles them in the background the first time it starts.
+        '';
+      };
+    }
   ];
 
   programs.walker = {

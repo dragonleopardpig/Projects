@@ -3,6 +3,37 @@ let desktopPkgs = pkgs;
 in { config, lib, pkgs, ... }:
 let
   cfg = config.desktop.noctaliaSuite;
+  # Switch User: greetd runs one session per instance, so VT1's greetd gets company on
+  # the other VTs noctalia-switch-user moves between (suite.switchUserVts, e.g. "1,2,3").
+  # switch = false: an instance waits until its VT is shown (Ctrl+Alt+Fn or Switch User)
+  # and never pulls the screen away from a running desktop.
+  extraGreeterVts = lib.remove 1 (map lib.toInt (lib.splitString "," suite.switchUserVts));
+  greetdVtConfig = vt: (pkgs.formats.toml { }).generate "greetd-vt${toString vt}.toml"
+    (lib.recursiveUpdate config.services.greetd.settings {
+      terminal = { inherit vt; switch = false; };
+      general.runfile = "/run/greetd-vt${toString vt}.run";
+    });
+  extraGreeterUnit = vt: let tty = "tty${toString vt}"; in {
+    description = "Noctalia login screen on VT${toString vt} (Switch User)";
+    wantedBy = [ "graphical.target" ];
+    wants = [ "systemd-user-sessions.service" ];
+    after = [ "systemd-user-sessions.service" "plymouth-quit-wait.service" "getty@${tty}.service" "autovt@${tty}.service" ];
+    conflicts = [ "getty@${tty}.service" ];
+    # Like greetd.service: a rebuild must not end the sessions it runs.
+    restartIfChanged = false;
+    # A greeter that exits ends greetd; come back for the next visit to this VT.
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      ExecStart = "${lib.getExe config.services.greetd.package} --config ${greetdVtConfig vt}";
+      Restart = "always";
+      RestartSec = "2s";
+      IgnoreSIGPIPE = false;
+      SendSIGHUP = true;
+      TimeoutStopSec = "30s";
+      KeyringMode = "shared";
+      Type = "idle";
+    };
+  };
   hyprlandLoginSession = pkgs.runCommand "hyprland-login-session" {
     passthru.providedSessions = [ "hyprland-uwsm" ];
   } ''
@@ -98,5 +129,11 @@ in {
         ExecStart = "${lib.getExe suite.greeterWallpaper} next";
       };
     };
+  }) (lib.mkIf cfg.greeter.enable {
+    systemd.services = lib.listToAttrs (lib.concatMap (vt: [
+      (lib.nameValuePair "greetd-vt${toString vt}" (extraGreeterUnit vt))
+      # As greetd does for tty1: logind's text login on a shown VT would replace the greeter.
+      (lib.nameValuePair "autovt@tty${toString vt}" { enable = false; })
+    ]) extraGreeterVts);
   }) ]);
 }

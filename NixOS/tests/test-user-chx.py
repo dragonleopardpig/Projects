@@ -61,14 +61,13 @@ for f in [".emacs.d/init.el", ".emacs.d/early-init.el", ".local/bin/emacs-bootst
 check(hm_chx["gitUser"] == {}, f"chx has a git identity {hm_chx['gitUser']}")
 check(hm_thinky["gitUser"].get("name") == "dragonleopardpig", "thinky lost the git identity")
 
-# Own dev caches on M90aPro; the other hosts keep thinky's fixed path.
+# Own dev caches on M90aPro.  Every host has a second login user now (guest,
+# modules/guest.nix), so every host points the caches at the user's own dir.
 check("d /var/cache/dev/chx 0700 chx users -" in facts["tmpfiles"], "no /var/cache/dev/chx")
 check("d /var/cache/dev/thinky 0700 thinky users -" in facts["tmpfiles"], "no /var/cache/dev/thinky")
 cargo = facts["cargoHome"]
-check(cargo["M90aPro"] == "/var/cache/dev/$USER/cargo-home", f"M90aPro CARGO_HOME {cargo['M90aPro']}")
 for host, value in cargo.items():
-    if host != "M90aPro":
-        check(value == "/var/cache/dev/thinky/cargo-home", f"{host} CARGO_HOME {value}")
+    check(value == "/var/cache/dev/$USER/cargo-home", f"{host} CARGO_HOME {value}")
 check('CARGO_HOME   DEFAULT="/var/cache/dev/@{PAM_USER}/cargo-home"' in facts["pamEnvironment"],
       "PAM does not expand the cache dir per user")
 

@@ -614,6 +614,7 @@
           ./modules/impermanence.nix
           ./modules/grub-theme.nix
           ./modules/remote-access.nix
+          ./modules/guest.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "bak";
@@ -726,6 +727,13 @@
         configs = inputs.self.nixosConfigurations;
       };
       checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {
+        inherit (nixpkgs) lib;
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        configs = inputs.self.nixosConfigurations;
+      };
+      # guest: passwordless visitor on every host, wiped at login and logout;
+      # Switch User login screens on VT2/VT3 (modules/guest.nix, noctalia/suite).
+      checks.x86_64-linux.user-guest = import ./tests/user-guest.nix {
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         configs = inputs.self.nixosConfigurations;
