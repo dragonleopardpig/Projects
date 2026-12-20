@@ -408,7 +408,9 @@ in
         group = "greeter";
         mode = "0750";
       }
-      ++ lib.optional config.services.usbmuxd.enable "/var/lib/lockdown";
+      ++ lib.optional config.services.usbmuxd.enable "/var/lib/lockdown"
+      # Tailscale node identity (modules/remote-access.nix); lost = a new device each boot.
+      ++ lib.optional config.services.tailscale.enable "/var/lib/tailscale";
       files = [ "/etc/machine-id" ]
         ++ lib.optionals config.services.openssh.enable [
           "/etc/ssh/ssh_host_ed25519_key"

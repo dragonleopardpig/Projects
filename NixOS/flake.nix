@@ -613,6 +613,7 @@
           inputs.impermanence.nixosModules.impermanence
           ./modules/impermanence.nix
           ./modules/grub-theme.nix
+          ./modules/remote-access.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.backupFileExtension = "bak";

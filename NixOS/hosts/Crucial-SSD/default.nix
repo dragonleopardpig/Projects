@@ -16,6 +16,12 @@
   # Keep local references to the clone's former name resolving after renaming.
   networking.hosts."127.0.0.2" = [ "X299-SSD" ];
 
+  # SSH from home (M90aPro) over Tailscale: modules/remote-access.nix.
+  custom.remoteAccess = {
+    enable = true;
+    sshServer = true;
+  };
+
   fileSystems."/mnt/winapps" = {
     device = "/dev/disk/by-uuid/326619bb-8b95-4d83-825b-b21a6762f518";
     fsType = "ext4";

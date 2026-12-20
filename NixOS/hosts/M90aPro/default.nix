@@ -18,6 +18,9 @@ in
 
   networking.hostName = "M90aPro";
 
+  # Joins the tailnet to SSH into CRUCIAL-SSD from home: modules/remote-access.nix.
+  custom.remoteAccess.enable = true;
+
   # Quiet splash boot.  This lives per-host rather than in configuration.nix so
   # that portable images can stay verbose (see hosts/universal-boot.nix).
   boot.kernelParams = [ "quiet" "splash" "rd.systemd.show_status=auto" ];
