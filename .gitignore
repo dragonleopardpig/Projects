@@ -8,6 +8,9 @@
 !/org/
 !/.agents/
 
+# Private hand-off notes (AGENTS.md).
+/NixOS/HANDOFF.md
+
 # Within org/, ignore generated assets / large data dumps.
 /org/data/
 /org/ltximg/

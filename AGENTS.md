@@ -7,7 +7,7 @@
 - **Rebuild instructions**: Whenever a change needs a NixOS rebuild and it has not been completed, say so in the final reply and give the exact commands for the active host. Include any required flake input updates, how to verify the installed version, and whether to restart the app or reboot.
 
 ## Hand-off Notes (fresh sessions)
-- **Read first**: A new session working on a project reads that project's hand-off note before anything else, if it has one. trident-optics: `/home/thinky/Projects/trident-optics/attachment/HANDOFF.md` (private, not in git).
+- **Read first**: A new session working on a project reads that project's hand-off note before anything else, if it has one. trident-optics: `/home/thinky/Projects/trident-optics/attachment/HANDOFF.md` (private, not in git). NixOS: `/home/thinky/Projects/NixOS/HANDOFF.md` (private, git-ignored).
 - **Write before leaving**: When the user asks for a hand-off, before a long pause, or at a milestone, overwrite the note: state now (pushed commit, gate, CI), work in progress (worktrees and uncommitted changes, with what each holds), next steps in order, traps. Keep it short (under ~150 lines) and one line per paragraph or list item.
 - **Fresh over long**: Long sessions re-read their whole conversation on every step. Prefer a hand-off note plus a fresh session (`/clear`) at milestones over letting one session grow.
 - **Remind the user**: The user does not keep track of when to clear. At each milestone (pushed with CI green, or a finished task), write the hand-off note without being asked, then end the reply with the line: "Hand-off note written -- good moment to /clear."
