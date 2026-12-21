@@ -543,6 +543,10 @@ in
 
   programs.appimage.enable = true;
 
+  # File transfer with phones and other computers on the same network.  The
+  # module also opens TCP+UDP 53317 (receiving and discovery) in the firewall.
+  programs.localsend.enable = true;
+
   # Keep these as system defaults so applications can save user choices in
   # ~/.config/mimeapps.list. Home Manager's link there was read-only.
   xdg.mime = {
