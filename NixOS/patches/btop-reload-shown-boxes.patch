@@ -1,0 +1,19 @@
+btop 1.4.8 (and upstream main, checked 2026-12-21): reload (SIGUSR2 / Ctrl+R) does not
+update the list of drawn boxes. Noctalia sends SIGUSR2 on a theme change.
+
+--- a/src/btop.cpp	2026-12-21 10:32:19.485204406 +0800
++++ b/src/btop.cpp	2026-12-21 10:32:19.510204757 +0800
+@@ -1124,6 +1124,13 @@
+ 				if (Runner::active) Runner::stop();
+ 				Config::unlock();
+ 				init_config(cli.low_color, cli.filter);
++				//? A reload only restores the "shown_boxes" string. The layout is sized from that string
++				//? but the boxes drawn come from current_boxes: sync them as at startup, or a box toggled
++				//? since startup gets its space back and is never drawn (stale text stays on screen).
++				if (not Config::set_boxes(Config::getS("shown_boxes"))) {
++					Config::set_boxes("cpu mem net proc");
++					Config::set("shown_boxes", "cpu mem net proc"s);
++				}
+ 				Theme::updateThemes();
+ 				Theme::setTheme();
+ 				Draw::banner_gen(0, 0, false, true);

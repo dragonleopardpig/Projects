@@ -909,6 +909,17 @@ local state = "idle"'
 
     touch "$out"
   '';
+  # btop theme hook: Noctalia runs a post_hook on every re-apply (each wallpaper
+  # rotation), and a btop reload undoes boxes toggled at run time.
+  btopReload = pkgs.writeShellApplication {
+    name = "noctalia-btop-reload";
+    runtimeInputs = [ pkgs.procps pkgs.coreutils ];
+    text = builtins.readFile ./btop-reload.sh;
+  };
+  btopReloadCheck = pkgs.runCommand "noctalia-btop-reload-checked" { } ''
+    bash ${./test-btop-reload-hook.sh} ${./btop-reload.sh}
+    touch $out
+  '';
   suiteTools = pkgs.symlinkJoin {
     name = "noctalia-suite-tools";
     paths = [ shell umbriel greeter greeterWallpaper pkgs.foot pkgs.wl-clipboard pkgs.libnotify displayCycle killWindow agentOpen sgHolidaysUpdate gpuStatus rsyncStatus rcloneStatus ];
@@ -1087,7 +1098,7 @@ PY
     kittyTemplate = "${shell.src}/assets/templates/kitty/kitty.conf";
     kittyReloadCommand = "${pkgs.procps}/bin/pkill -USR1 -x kitty || true; ${pkgs.procps}/bin/pkill -USR1 -x '[.]kitty-wrapped' || true";
     btopTemplate = toString btopTemplate;
-    btopReloadCommand = "${pkgs.procps}/bin/pkill -USR2 -x btop || true";
+    btopReloadCommand = lib.getExe btopReload;
     lucioleTemplate = toString lucioleTemplate;
     kvantumTemplate = toString kvantumTemplate;
     # Yazi re-reads its flavor when kitty reports a scheme change; the hook makes
@@ -1191,6 +1202,7 @@ PY
     test -f ${pluginLintCheck}
     test -f ${alwaysOnPluginCheck}
     test -f ${btopThemeCheck}
+    test -f ${btopReloadCheck}
     test -f ${greeterWallpaperCheck}
     export NOCTALIA_STATE_HOME="$TMPDIR/noctalia-suite-validation"
     export NOCTALIA_CONFIG_HOME=${configHome}
@@ -1267,7 +1279,7 @@ in {
   inherit umbrielShadersPlugin;
   inherit screenToolkitPlugin screenshotMenuPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings greeterWallpapers greeterWallpaper greeterWallpaperCheck sessionEntry syncSettings syncSettingsCheck;
-  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck switchUser switchUserCheck switchUserVts sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck;
+  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck switchUser switchUserCheck switchUserVts sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck btopReload btopReloadCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
   userShellConfig = shellConfig;

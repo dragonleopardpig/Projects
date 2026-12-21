@@ -95,6 +95,13 @@
           dotnetRuntimeDeps = old.dotnetRuntimeDeps ++ [ (prev.lib.getLib prev.pango) ];
         });
 
+        # A reload (SIGUSR2, which Noctalia sends for a theme change, or Ctrl+R) restored
+        # shown_boxes but not the boxes actually drawn: after 1-5 toggled a box, its
+        # space came back unpainted, full of old text.  btop-cuda builds from this btop.
+        btop = prev.btop.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/btop-reload-shown-boxes.patch ];
+        });
+
         swappy = prev.swappy.overrideAttrs (old: {
           patches = (old.patches or [ ]) ++ [
             ./patches/swappy-multi-mime-clipboard.patch
@@ -738,6 +745,14 @@
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         configs = inputs.self.nixosConfigurations;
       };
+      # btop (patches/btop-reload-shown-boxes.patch): a reload draws every box it makes room for.
+      checks.x86_64-linux.btop-reload = let
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        inherit (pkgs.extend patchOverlay) btop;
+      in pkgs.runCommand "btop-reload-checked" { nativeBuildInputs = [ pkgs.tmux ]; } ''
+        bash ${./tests/test-btop-reload.sh} ${btop}/bin/btop
+        touch $out
+      '';
       # seed-desktop-user (scripts/seed-desktop-user.sh): GUI tweaks + wallpapers to another user.
       checks.x86_64-linux.seed-desktop-user = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "seed-desktop-user-checked" { } ''

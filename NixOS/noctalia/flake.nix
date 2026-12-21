@@ -90,6 +90,7 @@
         pluginLint = suite.pluginLintCheck;
         alwaysOnPlugin = suite.alwaysOnPluginCheck;
         btopTheme = suite.btopThemeCheck;
+        btopReload = suite.btopReloadCheck;
         greeterWallpaper = suite.greeterWallpaperCheck;
       };
       nixosModules.suite = import ./suite/nixos-module.nix {
