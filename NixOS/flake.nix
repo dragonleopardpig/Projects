@@ -759,6 +759,12 @@
           bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
           touch $out
         '';
+      # LocalSend hides to the tray on close (scripts/seed-localsend-tray.sh), once, without undoing the user.
+      checks.x86_64-linux.seed-localsend-tray = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "seed-localsend-tray-checked" { nativeBuildInputs = [ pkgs.jq ]; } ''
+          bash ${./tests/test-seed-localsend-tray.sh} ${./scripts/seed-localsend-tray.sh}
+          touch $out
+        '';
       # Google Drive tray: live rclone progress (scripts/gdrive-sync.py) with a real throttled rclone job.
       checks.x86_64-linux.gdrive-progress = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "gdrive-progress-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''

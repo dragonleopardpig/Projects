@@ -1,5 +1,10 @@
 { lib, config, osConfig, inputs, pkgs, ... }:
 let
+  seedLocalsendTray = pkgs.writeShellApplication {
+    name = "seed-localsend-tray";
+    runtimeInputs = [ pkgs.coreutils pkgs.jq ];
+    text = builtins.readFile ./scripts/seed-localsend-tray.sh;
+  };
   dailyWallpaper = pkgs.writeShellApplication {
     name = "wallpaper-of-the-day";
     runtimeInputs = [ pkgs.coreutils pkgs.curl pkgs.file pkgs.jq pkgs.util-linux ];
@@ -4364,6 +4369,10 @@ Please diagnose what caused them and explain how to resolve them."
     ${pkgs.glib}/bin/gio set "$HOME/Projects" metadata::custom-icon-name folder-development || true
   '';
 
+  # LocalSend: closing its window hides it to the tray (scripts/seed-localsend-tray.sh).
+  home.activation.localsendHideToTray = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run ${lib.getExe seedLocalsendTray} "${config.xdg.dataHome}/org.localsend.localsend_app/shared_preferences.json"
+  '';
   home.activation.ensureScreenshotDir = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     mkdir -p "$HOME/Pictures/Screenshots"
   '';
