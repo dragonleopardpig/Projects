@@ -546,6 +546,8 @@ in
   # File transfer with phones and other computers on the same network.  The
   # module also opens TCP+UDP 53317 (receiving and discovery) in the firewall.
   programs.localsend.enable = true;
+  # Its tray icon is white only, invisible on a light bar: use the teal logo.
+  programs.localsend.package = pkgs.callPackage ./packages/localsend-visible-tray.nix { };
 
   # Keep these as system defaults so applications can save user choices in
   # ~/.config/mimeapps.list. Home Manager's link there was read-only.

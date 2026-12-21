@@ -222,6 +222,19 @@ let
     ./test-lunar-calendar
     touch $out
   '';
+  # Noctalia's own tray naming test, with our case: a pin survives the app restarting.
+  trayPinCheck = pkgs.runCommand "noctalia-tray-pin-checked" {
+    nativeBuildInputs = [ pkgs.stdenv.cc pkgs.pkg-config ];
+    buildInputs = [ pkgs.glib pkgs.sdbus-cpp_2 ];
+  } ''
+    cp -r ${shell.src} src && chmod -R u+w src
+    patch -d src -p1 -s < ${./tray-pin-stable-name.patch}
+    $CXX -std=c++23 -Wall -I src -I src/src -I src/lib $(pkg-config --cflags glib-2.0 sdbus-c++) \
+      src/tests/tray_identifier_test.cpp src/lib/util/string_utils.cpp \
+      $(pkg-config --libs glib-2.0) -o test-tray-identifier
+    ./test-tray-identifier
+    touch $out
+  '';
   agentStatus = pluginInputs.agent-status.packages.${system}.helper;
   # Super+A and the AI widget: agy as an ordinary tiled window, or the one already open.
   # Closing it ends agy; the next open runs `agy update` (best-effort so offline/errors do not
@@ -1191,6 +1204,7 @@ PY
     test -f ${switchUserCheck}
     test -f ${sgHolidaysUpdateCheck}
     test -f ${lunarCalendarCheck}
+    test -f ${trayPinCheck}
     test -f ${gpuStatusCheck}
     test -f ${rsyncStatusCheck}
     test -f ${rsyncStatusPluginCheck}
@@ -1279,7 +1293,7 @@ in {
   inherit umbrielShadersPlugin;
   inherit screenToolkitPlugin screenshotMenuPlugin;
   inherit kittyControlPlugin syncthingStatusCommand syncthingStatusPlugin screenRecorderPlugin suiteTools suiteSession suiteConfig validatedSuite greeterSettings greeterWallpapers greeterWallpaper greeterWallpaperCheck sessionEntry syncSettings syncSettingsCheck;
-  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck switchUser switchUserCheck switchUserVts sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck btopReload btopReloadCheck;
+  inherit agentStatus agentOpen agentOpenCheck agentHooks agentStatusCheck gpuStatus gpuStatusCheck rsyncStatus rsyncStatusCheck rsyncStatusPluginCheck rcloneStatus rcloneStatusCheck rcloneStatusPluginCheck backupStatusPluginCheck pluginGlyphsCheck barIconsCheck pluginLintCheck displayCycle displayCycleCheck killWindow killWindowCheck launchGuard launchGuardCheck switchUser switchUserCheck switchUserVts sgHolidaysUpdate sgHolidaysUpdateCheck lunarCalendarCheck alwaysOnPluginCheck btopThemeCheck btopReload btopReloadCheck trayPinCheck;
   inherit umbriel greeter drmLauncher gpuSelectionCheck userCompositorConfig userCompositorService lockPowerTest trayDrawerTest;
   sessionCompositorConfig = compositorConfig;
   userShellConfig = shellConfig;

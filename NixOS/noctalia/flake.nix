@@ -52,6 +52,9 @@
           # Chinese lunar calendar overlay (dates, 24 solar terms, traditional festivals) and
           # wider local vdir sync window for multi-year holiday feeds.
           ./suite/calendar-lunar-overlay.patch
+          # A pinned tray icon stays pinned when the app makes up a new tray name at each
+          # launch (LocalSend).
+          ./suite/tray-pin-stable-name.patch
         ];
       });
       suite = import ./suite { inherit pkgs shell pluginInputs; luciole = luciole.packages.${system}.default; };
@@ -76,6 +79,7 @@
         switchUser = suite.switchUserCheck;
         sgHolidaysUpdate = suite.sgHolidaysUpdateCheck;
         lunarCalendar = suite.lunarCalendarCheck;
+        trayPin = suite.trayPinCheck;
         syncSettings = suite.syncSettingsCheck;
         agentStatus = suite.agentStatusCheck;
         agentOpen = suite.agentOpenCheck;

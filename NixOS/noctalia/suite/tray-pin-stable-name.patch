@@ -1,0 +1,40 @@
+--- a/src/shell/tray/tray_identifier.h
++++ b/src/shell/tray/tray_identifier.h
+@@ -250,6 +250,12 @@
+   inline std::string preferredPinToken(const TrayItemInfo& item) {
+     // Persist stable human-readable tokens; avoid transient :1.xxx ids and
+     // generic Electron/proxy/SNI names shared by unrelated applications.
++    // Some Flutter apps (LocalSend) make up a new item name at every launch, which
++    // would lose the pin on restart.  When the title is the application ID ending
++    // in the program's name, save that instead.
++    if (!item.processName.empty() && item.title.ends_with("." + item.processName)) {
++      return item.title;
++    }
+     if (!looksGenericStatusItemName(item.itemName)) {
+       return item.itemName;
+     }
+--- a/tests/tray_identifier_test.cpp
++++ b/tests/tray_identifier_test.cpp
+@@ -18,4 +18,22 @@
+ 
+   item.status.clear();
+   TEST_CHECK(!tray::isPassiveStatus(item));
++
++  // Pin LocalSend, then start it again: its item name is new, the pin still matches.
++  TrayItemInfo localSend;
++  localSend.itemName = "G3McEW4Y8E";
++  localSend.objectPath = "/org/ayatana/NotificationItem/G3McEW4Y8E";
++  localSend.title = "org.localsend.localsend_app";
++  localSend.processName = "localsend_app";
++  const std::string token = tray::preferredPinToken(localSend);
++  localSend.itemName = "tU8FrShZLn";
++  localSend.objectPath = "/org/ayatana/NotificationItem/tU8FrShZLn";
++  TEST_CHECK(tray::pinnedTokenMatchesItem(token, localSend));
++
++  // Other items are still saved under their item name.
++  TrayItemInfo vpn;
++  vpn.itemName = "proton.vpn.app.gtk";
++  vpn.title = "Proton VPN";
++  vpn.processName = "protonvpn-app";
++  TEST_CHECK(tray::preferredPinToken(vpn) == "proton.vpn.app.gtk");
+ }
