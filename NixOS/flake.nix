@@ -759,6 +759,13 @@
           bash ${./tests/test-seed-desktop-user.sh} ${./scripts/seed-desktop-user.sh}
           touch $out
         '';
+      # Tailscale's traffic goes into the VPN's routing table while the VPN is up and
+      # out directly otherwise (scripts/tailscale-via-vpn.sh), on real kernel routing.
+      checks.x86_64-linux.tailscale-via-vpn = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "tailscale-via-vpn-checked" { nativeBuildInputs = [ pkgs.iproute2 pkgs.util-linux pkgs.gawk ]; } ''
+          bash ${./tests/test-tailscale-via-vpn.sh} ${./scripts/tailscale-via-vpn.sh}
+          touch $out
+        '';
       # LocalSend hides to the tray on close (scripts/seed-localsend-tray.sh), once, without undoing the user.
       checks.x86_64-linux.seed-localsend-tray = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "seed-localsend-tray-checked" { nativeBuildInputs = [ pkgs.jq ]; } ''

@@ -20,6 +20,8 @@
   custom.remoteAccess = {
     enable = true;
     sshServer = true;
+    # The office network sees only ProtonVPN, not Tailscale, while it is connected.
+    viaVpnInterface = "proton0";
   };
 
   fileSystems."/mnt/winapps" = {

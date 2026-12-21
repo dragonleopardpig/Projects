@@ -22,11 +22,22 @@
 # For an always-on host, turn off key expiry in the admin console, or it
 # drops off the tailnet after 180 days.
 #
+# viaVpnInterface (e.g. "proton0"): while that VPN is up, Tailscale's own
+# traffic goes through it, so the local network sees only the VPN; with the
+# VPN down it connects directly (scripts/tailscale-via-vpn.sh).
+#
 # On impermanent hosts /var/lib/tailscale is persisted (modules/impermanence.nix),
 # or the machine would rejoin as a new device after every boot.
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 let
   cfg = config.custom.remoteAccess;
+
+  viaVpn = pkgs.writeShellApplication {
+    name = "tailscale-via-vpn";
+    runtimeInputs = [ pkgs.iproute2 pkgs.gawk config.services.tailscale.package ];
+    text = builtins.readFile ../scripts/tailscale-via-vpn.sh;
+  };
+  viaVpnCommand = "${viaVpn}/bin/tailscale-via-vpn ${lib.escapeShellArg (toString cfg.viaVpnInterface)}";
 in
 {
   options.custom.remoteAccess = {
@@ -39,9 +50,16 @@ in
       default = "thinky";
       description = "User allowed to run `tailscale` commands without sudo.";
     };
+
+    viaVpnInterface = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "proton0";
+      description = "NetworkManager VPN interface that carries Tailscale's own traffic while it is up.";
+    };
   };
 
-  config = lib.mkIf cfg.enable {
+  config = lib.mkIf cfg.enable (lib.mkMerge [ {
     services.tailscale = {
       enable = true;
       # UDP 41641 open: direct paths between the machines instead of relays.
@@ -53,5 +71,34 @@ in
         "--ssh=${lib.boolToString cfg.sshServer}"
       ];
     };
-  };
+  }
+
+  (lib.mkIf (cfg.viaVpnInterface != null) {
+    # Covers a VPN that is already up at boot or rebuild; stopping the unit
+    # (option turned off) removes the rules.
+    systemd.services.tailscale-via-vpn = {
+      description = "Route Tailscale's traffic through ${cfg.viaVpnInterface}";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "NetworkManager.service" "tailscaled.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = viaVpnCommand;
+        ExecReload = viaVpnCommand;
+        ExecStop = "${viaVpnCommand} remove";
+      };
+    };
+
+    # Follow the VPN going up and down.  Through systemd, so runs never overlap.
+    networking.networkmanager.dispatcherScripts = [ {
+      type = "basic";
+      source = pkgs.writeShellScript "tailscale-via-vpn-dispatch" ''
+        [ "$1" = ${lib.escapeShellArg cfg.viaVpnInterface} ] || exit 0
+        case "$2" in
+          up | down) ${config.systemd.package}/bin/systemctl reload-or-restart --no-block tailscale-via-vpn.service ;;
+        esac
+      '';
+    } ];
+  })
+  ]);
 }
