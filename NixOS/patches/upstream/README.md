@@ -1,9 +1,7 @@
 # Upstream submission split patches
 
 This folder holds split, single-topic patches prepared for upstream PRs.
-The combined local fixes that are still actively applied to the build
-live one directory up; this folder is the reference material used to
-open and maintain upstream PRs.
+It is used to open and maintain those PRs. Two of the files here, `0004` and `0008`, are also applied to the build directly by `../../flake.nix`; `0005`–`0007` are reference only, and the MEGAsync patches that the build applies live one directory up.
 
 ## ProtonVPN — `proton-vpn-gtk-app`
 
@@ -27,7 +25,7 @@ Still tracked:
 
 ## MEGAsync — `meganz/MEGAsync`
 
-Three open PRs against MEGAsync, no comments yet:
+Split patches and their PRs:
 
 - `0005-wayland-tray-and-popup-behavior.patch`
   PR: <https://github.com/meganz/MEGAsync/pull/1124>
@@ -44,7 +42,7 @@ The combined patches that are actually applied during build live in
 To rebase a split patch on top of current upstream:
 
 ```bash
-cd ~/proton-vpn-gtk-app   # or ~/MEGAsync
+cd <clone of proton-vpn-gtk-app or MEGAsync>
 git fetch origin
 git checkout main         # or master
 git pull --ff-only
@@ -67,5 +65,5 @@ python3 -m py_compile \
 ```
 
 Behavioral check (ProtonVPN): start `protonvpn-app`, reload the tray
-host (e.g. `pkill -SIGUSR2 waybar`), confirm the tray item reappears
+host (the bar), confirm the tray item reappears
 without restarting the app.

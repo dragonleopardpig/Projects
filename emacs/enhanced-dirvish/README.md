@@ -40,6 +40,8 @@ Optional external tools, each enabling one feature (Settings & Diagnostics,
 | `pandoc` | Rendered Markdown and DOCX / ODT / RTF previews |
 | Node.js and MathJax | Offline vector equations in Markdown previews |
 | `exiftool` | Camera RAW / EXIF metadata |
+| `magick` | Camera RAW previews |
+| `python3` | XLSX / ODS previews |
 | `fc-query` | Font previews |
 | `wl-paste` | Pasting clipboard images and text as files (Wayland) |
 

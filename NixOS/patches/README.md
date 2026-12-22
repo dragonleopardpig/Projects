@@ -1,7 +1,6 @@
 # Local package patches
 
-This directory contains source patches applied via the `patchOverlay` (part of
-`localOverlay`) in `../flake.nix`.
+This directory contains the local source patches. Most are applied by `patchOverlay` (part of `localOverlay`) in `../flake.nix`; a few are applied by modules (`../modules/winapps.nix`, `../modules/scramble-sync-home.nix`). Each entry says where.
 
 ## After a nixpkgs update
 
@@ -27,7 +26,7 @@ clipboard (PNG, BMP, TIFF, JPEG) from swappy's focused window so that other apps
 (like Windows FreeRDP and Linux image editors) can paste it without conversion,
 and hands off to `wl-copy` (as PNG) on exit.
 
-Upstream PR: <https://github.com/jtheoof/swappy/pull/221> (approved, awaiting merge).
+Upstream PR: <https://github.com/jtheoof/swappy/pull/221>.
 
 ### `swappy-save-as-dialog.patch`
 
@@ -77,7 +76,7 @@ Make MEGAsync usable on Hyprland/Wayland and improve sync/backup table
 contrast. Built on top of a local fork of MEGAsync (see the `megasync`
 override in `../flake.nix`).
 
-Upstream PRs (all open, no traction yet):
+Upstream PRs:
 
 - <https://github.com/meganz/MEGAsync/pull/1124>
 - <https://github.com/meganz/MEGAsync/pull/1125>
@@ -90,9 +89,8 @@ this, the ProtonVPN tray icon disappears whenever the bar reloads and
 never comes back. Applied to `proton-vpn` via the `localOverlay` in
 `../flake.nix`.
 
-Upstream PR: <https://github.com/ProtonVPN/proton-vpn-gtk-app/pull/157>
-(open against `stable`, no traction yet). Drop the override and this
-patch as soon as the PR lands and the new `proton-vpn` reaches nixpkgs.
+Upstream PR: <https://github.com/ProtonVPN/proton-vpn-gtk-app/pull/157>.
+Drop the override and this patch as soon as the PR lands and the new `proton-vpn` reaches nixpkgs.
 
 ### `upstream/0008-dbusmenu-children-as-variants.patch`
 
@@ -130,6 +128,48 @@ upstream in `proton-vpn` v4.15.x / v4.16.1 and were deleted:
 - Menu state aligned with window visibility (commit `0d6aa810`,
   follow-up `2151ab40 [VPNLINUX-1638]`).
 
+### `btop-reload-shown-boxes.patch`
+
+Makes btop's config reload (SIGUSR2 or `Ctrl+R`) update the list of drawn boxes, not only the layout, so a box toggled since startup is redrawn after a theme change. Applied to `btop` in `../flake.nix` (`btop-cuda` builds from it); the flake check `btop-reload` runs `../tests/test-btop-reload.sh`.
+
+### `jkqtplotter-tex-metrics.patch`
+
+TeX-like metrics in JKQTMathText: rule thickness, curly-brace width, operator spacing and `aligned` column pairs. Applied to `jkqtplotter` in `../flake.nix`; the patched library renders math in Sioyek.
+
+### `undetected-chromedriver-use-system-driver.patch`
+
+Makes the `undetected-chromedriver` Python package use the Nix `chromedriver` instead of downloading one at runtime. Applied through `pythonPackagesExtensions` in `../flake.nix`, which fills in the `@NIX_CHROMEDRIVER@` placeholder.
+
+### `scramble-desktop-tray.patch`
+
+Adds a tray icon, hide-to-tray, a single-instance lock and `--scramble-quit` to Scramble Desktop. Applied by `../modules/scramble-sync-home.nix` to the `app.asar` unpacked from the AppImage.
+
+### `freerdp-sdl-remoteapp.patch`
+
+SDL FreeRDP changes for RemoteApp (`/app:`) calls, adapted for FreeRDP 3.33.1 from `freerdp-sdl-resize.patch` in [xizha127/WinTide](https://github.com/xizha127/WinTide) (commit `da40cb62`, MIT). Applied by `../modules/winapps.nix` to a separate `remoteAppClient` build only; checked by `../tests/winapps-rail.cpp`.
+
+### `winapps-wayland-rdp.patch`
+
+Fits the `winapps` package to this setup: it uses the loopback port published by the Podman compose file, the setup step probes the same server and certificate, and cancelling a launcher does not close other apps. Applied by `../modules/winapps.nix`, which only CRUCIAL-SSD and X299-SSD import.
+
+### Sioyek patches
+
+Applied to `sioyek` in `../flake.nix`, in this order:
+
+- `sioyek-dual-page.patch` — Two-page spread (`Ctrl+d`, `startup_two_page_mode`) with matching snapshot alignment.
+- `sioyek-native-djvu.patch` — Opens DjVu files directly through DjVuLibre.
+- `sioyek-reader-enhancements.patch` — Persistent rectangle annotations, editable and movable note boxes with per-note colour and border width, curved arrows, a searchable key-binding list, an exact-first command palette and `$...$` / `$$...$$` math in notes.
+- `sioyek-reader-performance-selection.patch` — Rendering priority and text selection fixes (see below).
+- `sioyek-file-picker-navigation.patch` — Keyboard navigation in the file picker: `Ctrl+N` / `Ctrl+P` to move, `/` to enter a folder, `Backspace` to go up.
+- `sioyek-note-brace.patch` — Draws a note as a curly brace.
+- `sioyek-annotation-opacity.patch` — Draws line annotations (uppercase type or `_`) fully opaque and the others at 0.3.
+- `sioyek-fuzzy-file-matching.patch` — Fuzzy matching on file names by terms, in any order, ignoring case.
+- `sioyek-lettered-section-references.patch` — Follows section references with a letter suffix, such as `3.2A`.
+- `sioyek-reference-generalization.patch` — More general equation and section-heading reference detection.
+- `sioyek-clipboard-bmp.patch` — Offers copied images as both PNG and BMP, for RDP and Wine.
+- `sioyek-outline-title-padding.patch` — Strips encoded NUL padding from outline titles.
+- `sioyek-ask-ai.patch` — Ask AI panel about the open document, using Codex, Claude Code, Antigravity or Ollama.
+
 ### `sioyek-reader-performance-selection.patch`
 
 Ports Sioyek fork commit `717d67f7` to the system package. Visible pages take
@@ -142,8 +182,15 @@ old clicks from being counted as a later triple-click selection.
 The PDF files, OCR layers, annotation databases and reader preferences are not
 changed. Reopen Sioyek after installing the rebuilt package.
 
+## Not applied
+
+### `freerdp-x11-modifier-state.patch`
+
+Reads the keyboard modifier state with `XQueryKeymap` in the X11 FreeRDP client. No `.nix` file references it at present.
+
 ## Rebuilding
 
 ```bash
-sudo nixos-rebuild switch --flake /home/thinky/Projects/NixOS#M90aPro
+cd /home/thinky/Projects/NixOS
+./rebuild.sh switch <HOST>   # CRUCIAL-SSD, X299-SSD, M90aPro; use boot on PortableSSD
 ```

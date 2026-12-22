@@ -14,56 +14,61 @@
 
 <h1 id="projects">Projects</h1>
 <p>NixOS-based development environment for machine vision, scientific
-computing, and Emacs tooling. All dev environments use <a
-href="https://devenv.sh/">devenv.sh</a> for reproducible Nix shells.</p>
+computing, and Emacs tooling. The system configuration and the Emacs
+modules are built with Nix flakes; some folders also carry a <a
+href="https://devenv.sh/">devenv.sh</a> shell.</p>
 <h2 id="repositories">Repositories</h2>
-<h3 id="dioxus-edge"><a href="dioxus-edge/">dioxus-edge</a></h3>
-<p>Real-time camera capture and edge detection desktop app. Streams from
-an Euresys CoaxLink frame grabber at ~10 FPS with GPU-accelerated Sobel
-edge detection via wgpu compute shaders (RTX 4070). Built with Dioxus
-0.6 (Rust) and a C++ capture helper using the eGrabber SDK.</p>
-<ul>
-<li>Mono8 pipeline for minimal bandwidth</li>
-<li>Green edge overlay on live/frozen frames</li>
-<li>Educational step-by-step Sobel visualization</li>
-<li>File-based image browser with side-by-side comparison</li>
-</ul>
 <h3 id="nixos"><a href="NixOS/">NixOS</a></h3>
-<p>Flake-based NixOS configuration managing two machines: - <strong>X299
-Desktop</strong> — NVIDIA RTX 4070, Euresys CoaxLink frame grabber,
-DDC/CI brightness - <strong>M90aPro All-In-One Desktop</strong> — Intel
-+ NVIDIA Prime Sync</p>
-<p>Hyprland (Wayland) with UWSM, HyprPanel, SDDM, and Home Manager.</p>
-<h3 id="scimax-fork"><a href="scimax/">scimax</a> (fork)</h3>
-<p>Fork of <a href="https://github.com/jkitchin/scimax">John Kitchin’s
-scimax</a> — an Emacs starterkit for scientists and engineers. Org-mode
-based electronic lab notebooks with Jupyter integration.</p>
-<h3 id="lsp-bridge-fork"><a href="lsp-bridge/">lsp-bridge</a>
-(fork)</h3>
-<p>Fork of <a
-href="https://github.com/manateelazycat/lsp-bridge">manateelazycat/lsp-bridge</a>
-— a fast multi-threaded LSP client for Emacs using external Python
-processes.</p>
-<h3 id="flymake-bridge"><a
-href="flymake-bridge/">flymake-bridge</a></h3>
-<p>Emacs package that surfaces lsp-bridge diagnostics through the
-built-in Flymake interface.</p>
+<p>Flake-based NixOS configuration with Home Manager for four hosts, all
+on btrfs:</p>
+<ul>
+<li><strong>CRUCIAL-SSD</strong> — external SSD that boots across
+machines, set up like X299-SSD</li>
+<li><strong>X299-SSD</strong> — external SSD with the NVIDIA
+configuration</li>
+<li><strong>M90aPro</strong> — Intel + NVIDIA Prime</li>
+<li><strong>PortableSSD</strong> — impermanent system for any x86_64
+UEFI machine</li>
+</ul>
+<p>The desktop is Wayland: Noctalia Shell on the Umbriel compositor with
+the Noctalia Greeter, and Hyprland (UWSM) kept as a fallback.
+<code>modules/egrabber/</code> holds a module for Euresys eGrabber
+(CoaXPress) frame grabbers; no host imports it at present.</p>
 <h3 id="emacs"><a href="emacs/">emacs</a></h3>
-<p>Personal Emacs configuration. Loads scimax as base, then layers
-custom themes (heaven-and-hell light/dark toggle), language settings,
-and keybindings.</p>
-<h3 id="rust"><a href="rust/">rust</a></h3>
-<p>Rust workspace with tutorial projects. Uses devenv.nix with
-wasm-bindgen and Dioxus CLI.</p>
-<h3 id="cpp"><a href="cpp/">cpp</a></h3>
-<p>C++ development sandbox with CMake and auto-generated clangd
-configuration for NixOS.</p>
-<h3 id="python"><a href="python/">python</a></h3>
-<p>Python 3.12 environment with PyTorch, pandas, scikit-learn,
-JupyterLab, and LSP tooling (pyright, ruff).</p>
+<p>Standalone modular Emacs configuration: completion (Vertico, Consult,
+Embark), Org and LaTeX with Jupyter, lsp-bridge programming support, AI
+assistants, a study server, and a light/dark theme toggle
+(heaven-and-hell). Includes the <a
+href="emacs/enhanced-dirvish/">Enhanced Dirvish</a> file manager
+package.</p>
+<h3 id="emacs-minder"><a href="emacs-minder/">emacs-minder</a></h3>
+<p>Native Emacs dynamic module, written in Rust, for Minder
+(<code>.minder</code>) and Org mind maps. Has its own flake, which the
+NixOS configuration uses to install it.</p>
 <h3 id="org"><a href="org/">org</a></h3>
-<p>Org-mode files — notes, tutorials, contacts, and computational
-physics notebooks.</p>
+<p>Org-mode files — notes, tutorials, and study material on optics,
+lasers, surface texturing, and programming.</p>
+<h3 id="agents"><a href=".agents/">.agents</a></h3>
+<p>Instructions for AI agents (skills) on administering this NixOS
+desktop.</p>
+<h2 id="companion-repositories">Companion repositories</h2>
+<p>These are separate repositories, not part of this one. The first two
+are cloned by the NixOS configuration.</p>
+<ul>
+<li><a
+href="https://github.com/dragonleopardpig/lsp-bridge">lsp-bridge</a>
+(fork of <a
+href="https://github.com/manateelazycat/lsp-bridge">manateelazycat/lsp-bridge</a>)
+— a fast multi-threaded LSP client for Emacs using external Python
+processes</li>
+<li><a
+href="https://github.com/dragonleopardpig/flymake-bridge">flymake-bridge</a>
+— surfaces lsp-bridge diagnostics through the built-in Flymake
+interface</li>
+<li><a href="https://github.com/dragonleopardpig/scimax">scimax</a>
+(fork of <a href="https://github.com/jkitchin/scimax">John Kitchin's
+scimax</a>) — an Emacs starterkit for scientists and engineers</li>
+</ul>
 <h2 id="stack">Stack</h2>
 <table>
 <thead>
@@ -79,27 +84,24 @@ physics notebooks.</p>
 </tr>
 <tr>
 <td>Desktop</td>
-<td>Hyprland, HyprPanel, Kitty</td>
+<td>Noctalia Shell, Umbriel, Noctalia Greeter, Hyprland (fallback),
+Kitty</td>
 </tr>
 <tr>
 <td>Editor</td>
-<td>Emacs (pgtk) + scimax + lsp-bridge</td>
+<td>Emacs (pgtk) + lsp-bridge</td>
 </tr>
 <tr>
 <td>Dev Shells</td>
-<td>devenv.sh, direnv</td>
+<td>Nix flakes, devenv.sh, direnv</td>
 </tr>
 <tr>
 <td>Languages</td>
-<td>Rust, C++, Python, Emacs Lisp, Nix</td>
+<td>Nix, Emacs Lisp, Rust, Python, Shell</td>
 </tr>
 <tr>
 <td>GPU</td>
-<td>wgpu (Vulkan), NVIDIA RTX 4070</td>
-</tr>
-<tr>
-<td>Camera</td>
-<td>Euresys eGrabber SDK, CoaxPress</td>
+<td>NVIDIA (with Intel on M90aPro)</td>
 </tr>
 </tbody>
 </table>
