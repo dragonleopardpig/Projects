@@ -13,7 +13,8 @@
 #     and /dev/shm, and its build caches in /var/cache/dev/guest are wiped.
 #
 # Empty passwords work only where PAM allows them: the "login" service, which
-# greetd and the Noctalia lock screen use.  sshd is off on every host.
+# greetd and the Noctalia lock screen use.  OpenSSH on CRUCIAL-SSD permits
+# only chx with a public key. Tailscale SSH has its own tailnet policy.
 { config, lib, pkgs, inputs, ... }:
 let
   user = "guest";

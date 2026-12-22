@@ -68,7 +68,9 @@ NixOS/
 
 **Switch User**: The session menu's **Switch User** locks the current session and changes to a login screen on another virtual terminal, so another person can log in while your desktop keeps running (`noctalia/suite/switch-user.py`).
 
-**Remote access**: Tailscale (`modules/remote-access.nix`). CRUCIAL-SSD serves Tailscale SSH (no sshd, no port opened on the LAN) and M90aPro is a client. Sign in once with `sudo tailscale up --ssh` on the server and `sudo tailscale up` on the client, then `ssh thinky@crucial-ssd`. A later bare `tailscale up` turns SSH off again; `sudo tailscale set --ssh` restores it. On CRUCIAL-SSD, Tailscale's own traffic goes through ProtonVPN while it is connected, and directly when it is not.
+**Remote access** uses Tailscale (`modules/remote-access.nix`). CRUCIAL-SSD serves Tailscale SSH on port 22 and M90aPro is a client. Sign in once with `sudo tailscale up --ssh` on the server and `sudo tailscale up` on the client, then `ssh thinky@crucial-ssd`. A later bare `tailscale up` turns Tailscale SSH off again. Run `sudo tailscale set --ssh` to restore it. On CRUCIAL-SSD, Tailscale's own traffic goes through ProtonVPN while it is connected, and directly when it is not.
+
+CRUCIAL-SSD also accepts `ssh -p 2222 -i ~/.ssh/chx-crucial-ssd chx@crucial-ssd` from clients allowed to reach TCP 2222 over Tailscale. This OpenSSH socket binds only to `tailscale0` and accepts only public keys for `chx`. Add or revoke the home computer's public key in `/home/chx/.ssh/authorized_keys`. Port 22 still uses the tailnet's SSH policy independently.
 
 **Impermanence**: All four hosts start from a fresh root on every boot (`modules/impermanence.nix`). `/nix`, `/persist` and `/home` are kept; `/tmp` and `/var/cache/dev` are emptied at every boot. Old roots are kept for 14 days, trash older than 30 days is removed, and build output under `~/Projects` is swept at boot. X299-SSD and PortableSSD also remove dependency environments (`.devenv`, `.direnv`, `.venv`, `node_modules`); CRUCIAL-SSD and M90aPro keep them. A switch is refused when the configured disk layout does not match the running root.
 

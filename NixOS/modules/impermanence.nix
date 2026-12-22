@@ -414,13 +414,10 @@ in
       ++ lib.optional config.services.usbmuxd.enable "/var/lib/lockdown"
       # Tailscale node identity (modules/remote-access.nix); lost = a new device each boot.
       ++ lib.optional config.services.tailscale.enable "/var/lib/tailscale";
+      # Follow OpenSSH's host key list so new key types also survive rollback.
       files = [ "/etc/machine-id" ]
-        ++ lib.optionals config.services.openssh.enable [
-          "/etc/ssh/ssh_host_ed25519_key"
-          "/etc/ssh/ssh_host_ed25519_key.pub"
-          "/etc/ssh/ssh_host_rsa_key"
-          "/etc/ssh/ssh_host_rsa_key.pub"
-        ];
+        ++ lib.optionals config.services.openssh.enable
+          (lib.concatMap (key: [ key.path "${key.path}.pub" ]) config.services.openssh.hostKeys);
     };
 
     # sudo would otherwise show its lecture after every reboot.

@@ -41,7 +41,25 @@ for host, f in sorted(facts["hosts"].items()):
     hcheck(g["group"] not in f["sudoGroups"], "guest's group has a sudo rule")
     hcheck(not any(a in ("unix-user:guest", f"unix-group:{g['group']}") for a in f["polkitAdmins"]),
            "guest is a polkit admin")
-    hcheck(not f["sshd"], "sshd is on: an empty-password account would be reachable")
+    ssh = f["sshd"]
+    if host == "CRUCIAL-SSD":
+        hcheck(ssh.get("AllowUsers") == ["chx"], "OpenSSH must allow only chx")
+        hcheck(ssh.get("AuthenticationMethods") == "publickey" and ssh.get("PermitRootLogin") == "no",
+               "OpenSSH must require keys and deny root")
+        for option in ("PasswordAuthentication", "KbdInteractiveAuthentication", "PermitEmptyPasswords"):
+            hcheck(ssh.get(option) is False, f"OpenSSH must disable {option}")
+        hcheck(ssh.get("startWhenNeeded") and ssh.get("socket") == "tailscale0"
+               and ssh.get("wantedBy") == ["sys-subsystem-net-devices-tailscale0.device"],
+               "OpenSSH must listen only when tailscale0 exists and only on that interface")
+        hcheck(ssh.get("ports") == [2222] and ssh.get("tailscaleSSH"),
+               "keep Tailscale SSH on 22 and OpenSSH on 2222")
+        hcheck(ssh.get("openFirewall") is False and 2222 not in ssh["globalPorts"]
+               and 2222 in ssh["tailnetPorts"], "only open TCP 2222 on tailscale0")
+        for key in ssh.get("hostKeys", []):
+            hcheck(key in ssh["persisted"] and key + ".pub" in ssh["persisted"],
+                   f"SSH host key would change on reboot: {key}")
+    else:
+        hcheck(not ssh, "unexpected OpenSSH server")
 
     # Logout ends every guest process (and only the guest's).
     login = f["logind"]

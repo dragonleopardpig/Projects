@@ -1,6 +1,6 @@
 # Crucial 1TB External SSD - identical to X299-SSD
 # Uses hardware-neutral universal boot, NVIDIA support, and WinApps.
-{ pkgs, ... }:
+{ config, lib, pkgs, utils, ... }:
 {
   imports = [
     ./hardware-configuration.nix
@@ -24,6 +24,33 @@
     # The office network sees only ProtonVPN, not Tailscale, while it is connected.
     viaVpnInterface = "proton0";
   };
+
+  # Tailscale SSH owns port 22. The home computer uses a separate OpenSSH
+  # key in /home/chx/.ssh/authorized_keys, which survives root rollback.
+  services.openssh = {
+    enable = true;
+    startWhenNeeded = true;
+    ports = [ 2222 ];
+    openFirewall = false;
+    settings = {
+      AllowUsers = [ "chx" ];
+      AuthenticationMethods = "publickey";
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      PermitEmptyPasswords = false;
+      PermitRootLogin = "no";
+    };
+  };
+
+  # Start on device appearance, including after a tailscaled restart. The
+  # normal sockets.target runs too early to wait for tailscaled at boot.
+  systemd.sockets.sshd = let
+    iface = config.services.tailscale.interfaceName;
+  in {
+    wantedBy = lib.mkForce [ "sys-subsystem-net-devices-${utils.escapeSystemdPath iface}.device" ];
+    socketConfig.BindToDevice = iface;
+  };
+  networking.firewall.interfaces.${config.services.tailscale.interfaceName}.allowedTCPPorts = [ 2222 ];
 
   fileSystems."/mnt/winapps" = {
     device = "/dev/disk/by-uuid/326619bb-8b95-4d83-825b-b21a6762f518";

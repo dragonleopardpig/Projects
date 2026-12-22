@@ -9,8 +9,9 @@
 #   custom.remoteAccess.sshServer = true;  # tailnet devices may `ssh` in
 #
 # sshServer turns on Tailscale SSH: tailscaled answers port 22 on the tailnet
-# address only and checks the tailnet login, so there is no sshd, no open LAN
-# port and no authorized_keys to keep in sync.  Who may log in is set by the
+# address only and checks the tailnet login. It needs no sshd, open LAN port
+# or authorized_keys. CRUCIAL-SSD separately runs key-based OpenSSH on
+# tailscale0 port 2222 for chx. Who may log in on port 22 is set by the
 # tailnet policy (default: your own devices, browser re-check every 12 h).
 #
 # First time on each host, as thinky (the login URL opens on any device):

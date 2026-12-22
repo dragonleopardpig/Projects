@@ -37,7 +37,18 @@ let
     logind = cfg.services.logind.settings.Login;
     tmpfiles = cfg.systemd.tmpfiles.rules;
     pamLoginNullok = cfg.security.pam.services.login.allowNullPassword;
-    sshd = cfg.services.openssh.enable;
+    sshd = let ssh = cfg.services.openssh; in lib.optionalAttrs ssh.enable {
+      inherit (ssh) startWhenNeeded ports openFirewall;
+      inherit (ssh.settings) AllowUsers AuthenticationMethods PasswordAuthentication
+        KbdInteractiveAuthentication PermitEmptyPasswords PermitRootLogin;
+      socket = cfg.systemd.sockets.sshd.socketConfig.BindToDevice or null;
+      wantedBy = cfg.systemd.sockets.sshd.wantedBy or [ ];
+      globalPorts = cfg.networking.firewall.allowedTCPPorts;
+      tailnetPorts = cfg.networking.firewall.interfaces.tailscale0.allowedTCPPorts or [ ];
+      tailscaleSSH = lib.elem "--ssh=true" cfg.services.tailscale.extraSetFlags;
+      hostKeys = map (k: k.path) ssh.hostKeys;
+      persisted = map (f: f.file) cfg.environment.persistence.${cfg.custom.impermanence.persistDir}.files;
+    };
     units = lib.mapAttrs (_: unitFacts) (lib.filterAttrs (n: _: lib.elem n [
       "guest-home-reset" "home-manager-guest" "user@1900" "greetd"
       "greetd-vt2" "greetd-vt3" "autovt@tty2" "autovt@tty3"
