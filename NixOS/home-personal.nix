@@ -1,6 +1,6 @@
 # thinky's own home: accounts, cloud sync, work projects and the Emacs setup
 # in ~/Projects.  Only thinky imports this (flake.nix); home.nix is the shared
-# desktop that every login user gets (hosts/M90aPro/user-chx.nix).
+# desktop that every login user gets (modules/user-chx.nix).
 { config, lib, pkgs, ... }:
 {
   imports = [

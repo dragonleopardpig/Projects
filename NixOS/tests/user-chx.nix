@@ -1,4 +1,4 @@
-# chx (hosts/M90aPro/user-chx.nix): a login user on M90aPro only, not an admin,
+# chx (modules/user-chx.nix): a login user on M90aPro and CRUCIAL-SSD, not an admin,
 # with the shared desktop (home.nix + Noctalia) and none of thinky's accounts
 # (home-personal.nix).  Facts are read from the evaluated configurations.
 { pkgs, lib, configs }:
@@ -7,13 +7,19 @@ let
   chx = m90.users.users.chx;
   hmChx = m90.home-manager.users.chx;
   hmThinky = m90.home-manager.users.thinky;
+  crucial = configs.CRUCIAL-SSD.config;
+  account = u: { inherit (u) isNormalUser uid extraGroups hashedPasswordFile; home = u.home; };
   facts = {
+    crucialChx = {
+      account = account crucial.users.users.chx;
+      files = lib.attrNames crucial.home-manager.users.chx.home.file;
+      configFiles = lib.attrNames crucial.home-manager.users.chx.xdg.configFile;
+      activationEnv = crucial.systemd.services.home-manager-chx.environment;
+      tmpfiles = crucial.systemd.tmpfiles.rules;
+    };
     hostsWithChx = lib.attrNames (lib.filterAttrs (_: c: c.config.users.users ? chx) configs);
     hostsWithHmChx = lib.attrNames (lib.filterAttrs (_: c: c.config.home-manager.users ? chx) configs);
-    chx = {
-      inherit (chx) isNormalUser uid extraGroups hashedPasswordFile;
-      home = chx.home;
-    };
+    chx = account chx;
     sudoUsers = lib.concatMap (r: r.users or [ ]) m90.security.sudo.extraRules;
     sudoGroups = lib.concatMap (r: r.groups or [ ]) m90.security.sudo.extraRules;
     polkitAdmins = m90.security.polkit.adminIdentities;

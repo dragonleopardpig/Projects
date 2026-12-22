@@ -725,14 +725,14 @@
             ${./assets/partitionmanager/partitionmanagerrc}
           touch $out
         '';
-      # chx: login user on M90aPro only, not an admin, shared desktop, none of
-      # thinky's accounts (hosts/M90aPro/user-chx.nix, home-personal.nix).
       # Boot menu: M90aPro Windows first + no countdown; bold GRUB menu font everywhere.
       checks.x86_64-linux.boot-menu = import ./tests/boot-menu.nix {
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         configs = inputs.self.nixosConfigurations;
       };
+      # chx: login user on M90aPro and CRUCIAL-SSD, not an admin, shared desktop, none of
+      # thinky's accounts (modules/user-chx.nix, home-personal.nix).
       checks.x86_64-linux.user-chx = import ./tests/user-chx.nix {
         inherit (nixpkgs) lib;
         pkgs = nixpkgs.legacyPackages.x86_64-linux;

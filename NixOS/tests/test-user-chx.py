@@ -11,9 +11,10 @@ def check(ok, message):
         errors.append(message)
 
 
-# Only on M90aPro (USER 2026-12-10), system and Home Manager alike.
-check(facts["hostsWithChx"] == ["M90aPro"], f"chx on hosts {facts['hostsWithChx']}")
-check(facts["hostsWithHmChx"] == ["M90aPro"], f"chx home on hosts {facts['hostsWithHmChx']}")
+# Only on M90aPro (USER 2026-12-10) and CRUCIAL-SSD (USER 2026-12-22), system and Home Manager alike.
+HOSTS = ["CRUCIAL-SSD", "M90aPro"]
+check(facts["hostsWithChx"] == HOSTS, f"chx on hosts {facts['hostsWithChx']}")
+check(facts["hostsWithHmChx"] == HOSTS, f"chx home on hosts {facts['hostsWithHmChx']}")
 
 # A login user, not an administrator.
 chx = facts["chx"]
@@ -99,6 +100,14 @@ check("Projects/plum-blossom-act2" not in hm_chx["files"], "chx still links ~/Pr
 check(not any("plum-blossom-act2" in r for r in facts["tmpfiles"]), "tmpfiles still create /home/shared/plum-blossom-act2")
 # plum-refresh (the one-way copy) is gone: there is one folder now.
 check(facts["plumRefreshOnHosts"] == [], f"plum-refresh still on {facts['plumRefreshOnHosts']}")
+
+# CRUCIAL-SSD: the same account, but thinky's ~/Sync there is private: no shared folder, no link.
+crucial = facts["crucialChx"]
+check(crucial["account"] == chx, f"CRUCIAL-SSD chx differs from M90aPro's: {crucial['account']}")
+check("Sync" not in crucial["files"], "CRUCIAL-SSD chx has a ~/Sync link")
+check("umbriel/config.toml" in crucial["configFiles"], "CRUCIAL-SSD chx lacks the desktop")
+check(crucial["activationEnv"].get("GIO_USE_VFS") == "local", "CRUCIAL-SSD chx activation may start gvfs")
+check("d /var/cache/dev/chx 0700 chx users -" in crucial["tmpfiles"], "CRUCIAL-SSD: no /var/cache/dev/chx")
 
 # uv for every user on every host (the guide's uvx).
 check(all(facts["uvOnHosts"].values()), f"uv missing on {[h for h, v in facts['uvOnHosts'].items() if not v]}")

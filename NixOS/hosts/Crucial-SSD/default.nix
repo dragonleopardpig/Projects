@@ -8,6 +8,7 @@
     ../universal-boot.nix
     ../X299-SSD/nvidia.nix
     ../../modules/winapps.nix
+    ../../modules/user-chx.nix
   ];
 
   desktop.noctaliaSuite.greeter.enable = true;
