@@ -3,7 +3,7 @@
 
 Usage: test-launch-e2e.py [UMBRIEL_BINARY]   (default: `umbriel` on PATH)
 
-The binary must carry umbriel-scratchpad-close-and-launch.patch.  Everything is
+The binary must carry the suite's Umbriel patches.  Everything is
 contained: a private XDG_RUNTIME_DIR under ~/.local/state/noctalia-launch-e2e/, no
 WAYLAND_DISPLAY or UMBRIEL_SOCKET of the user's.  The user's screens, windows and
 scratchpads are never touched.  Windows are `foot` clients with the app ids of the
@@ -18,11 +18,14 @@ real ones; "agy" and the drop-down terminal run until the test removes their fil
    the icon goes back to agy from another workspace, and once agy is closed one
    click starts it again (the real command adds --continue, checked by the
    suite's agentOpen flake check).
+3. Switch away while a terminal command and a launcher app are starting. Their
+   windows belong beside the caller, without disturbing the new workspace.
 """
 
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -206,6 +209,42 @@ def play_agent(d: Desktop, alive: Path) -> None:
     alive.unlink(missing_ok=True)
 
 
+def play_delayed_launch(d: Desktop) -> None:
+    print("3. Delayed launches")
+    origin = d.focused_workspace()
+    gate = ROOT / "launch"
+    os.mkfifo(gate)
+    # Hold each client before it connects to Wayland, without a timing race.
+    with gate.open("r+b", buffering=0) as release:
+        def delayed(app_id: str) -> str:
+            return (f"read -r go < {shlex.quote(str(gate))}; "
+                    f"exec {shlex.quote(FOOT)} --app-id {app_id} sleep 120")
+
+        # No fresh activation token for a command from a long-running shell.
+        command = ["env", "-u", "XDG_ACTIVATION_TOKEN", "-u", "UMBRIEL_LAUNCH_TOKEN",
+                   "-u", "DESKTOP_STARTUP_ID", "sh", "-c", delayed("child")]
+        d.msg("spawn:" + shlex.join([FOOT, "--app-id", "caller", *command]))
+        now = d.wait_for(lambda c: by_app(c, "caller"))
+        check("the caller opens here and gets focus", any(
+            w["workspace"] == origin and w["active"] for w in by_app(now, "caller")), describe(now))
+        # A desktop launcher passes the standard token, not Umbriel's private one.
+        d.msg("spawn:unset UMBRIEL_LAUNCH_TOKEN; " + delayed("launcher-app"))
+        d.msg("workspace-switch:2")
+        away = d.focused_workspace()
+        d.msg("spawn:" + shlex.join([FOOT, "--app-id", "current", "sleep", "120"]))
+        now = d.wait_for(lambda c: any(w["active"] for w in by_app(c, "current")))
+        check("another workspace is active", away != origin and any(
+            w["workspace"] == away and w["active"] for w in by_app(now, "current")), describe(now))
+        release.write(b"go\ngo\n")
+        now = d.wait_for(lambda c: by_app(c, "child") and by_app(c, "launcher-app"))
+        for app in ("child", "launcher-app"):
+            check(f"{app} opens silently on the calling workspace", any(
+                w["workspace"] == origin and not w["visible"] and not w["active"]
+                for w in by_app(now, app)), describe(now))
+        check("workspace and keyboard focus stay put", d.focused_workspace() == away
+              and any(w["active"] for w in by_app(now, "current")), describe(now))
+
+
 def main() -> int:
     shutil.rmtree(ROOT, ignore_errors=True)
     run = ROOT / "run"
@@ -236,6 +275,7 @@ def main() -> int:
         desktop = Desktop(env)
         play_terminal(desktop, term_alive)
         play_agent(desktop, agent_alive)
+        play_delayed_launch(desktop)
     finally:
         term_alive.unlink(missing_ok=True)
         agent_alive.unlink(missing_ok=True)

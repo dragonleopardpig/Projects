@@ -1,0 +1,235 @@
+Keep delayed windows on their calling workspace.
+
+Noctalia can supply just XDG_ACTIVATION_TOKEN. Use it before the first
+configure, even for clients that never present it back. For shell commands
+without a token, remember the nearest unambiguous ancestor window. This is
+only a placement hint. A subsequent real token, a parent surface or explicit
+placement rules take precedence. Mapping off-workspace must not move focus.
+
+--- a/src/server/server_events.cpp
++++ b/src/server/server_events.cpp
+@@ -38,9 +38,11 @@
+ #include <memory>
+ #include <optional>
+ #include <span>
++#include <sstream>
+ #include <string>
+ #include <string_view>
+ #include <unordered_set>
++#include <unistd.h>
+ #include <utility>
+ #include <vector>
+ 
+@@ -79,8 +81,46 @@
+       return wl_resource_get_client(first->resource) == wl_resource_get_client(second->resource);
+     }
+ 
+-    std::optional<std::string> processEnvironmentValue(pid_t pid, std::string_view name) {
+-      if (pid <= 0 || name.empty()) {
++    pid_t parentPid(pid_t pid) {
++      std::ifstream status("/proc/" + std::to_string(pid) + "/status");
++      for (std::string line; std::getline(status, line);) {
++        if (line.starts_with("PPid:")) {
++          pid_t parent = 0;
++          std::istringstream(line.substr(5)) >> parent;
++          return parent;
++        }
++      }
++      return 0;
++    }
++
++    // A shell command may go through several wrappers without ever requesting an activation token.
++    // Only use an actual ancestor window. Sibling windows of a shared browser process are not callers.
++    Workspace* callerWorkspace(Server& server, pid_t pid) {
++      for (int depth = 0; depth < 32 && pid > 1; ++depth) {
++        pid = parentPid(pid);
++        if (pid <= 1 || pid == getpid()) {
++          break;
++        }
++        Workspace* found = nullptr;
++        for (const auto& entry : server.registry().all()) {
++          if (!entry->mapped() || entry->pid() != pid) {
++            continue;
++          }
++          Workspace* workspace = entry->workspace();
++          if (entry->pinned() || workspace == nullptr || (found && found != workspace)) {
++            return nullptr; // No unambiguous workspace for this process.
++          }
++          found = workspace;
++        }
++        if (found != nullptr) {
++          return found;
++        }
++      }
++      return nullptr;
++    }
++
++    std::optional<std::string> processLaunchToken(pid_t pid) {
++      if (pid <= 0) {
+         return std::nullopt;
+       }
+       constexpr size_t kMaximumEnvironmentSize = 1024 * 1024;
+@@ -95,21 +135,27 @@
+         return std::nullopt;
+       }
+       environment.resize(size);
+-      const std::string prefix = std::string(name) + "=";
++      const std::string prefix = std::string(kLaunchTokenEnvironment) + "=";
++      constexpr std::string_view xdgPrefix = "XDG_ACTIVATION_TOKEN=";
++      std::optional<std::string> fallback;
+       size_t offset = 0;
+       while (offset < environment.size()) {
+         const size_t end = environment.find('\0', offset);
+         const size_t length = (end == std::string::npos ? environment.size() : end) - offset;
+         const std::string_view entry(environment.data() + offset, length);
++        // A fresh desktop launch token supersedes the private one inherited from a terminal.
++        if (entry.starts_with(xdgPrefix) && entry.size() > xdgPrefix.size()) {
++          return std::string(entry.substr(xdgPrefix.size()));
++        }
+         if (entry.starts_with(prefix)) {
+-          return std::string(entry.substr(prefix.size()));
++          fallback = entry.substr(prefix.size());
+         }
+         if (end == std::string::npos) {
+           break;
+         }
+         offset = end + 1;
+       }
+-      return std::nullopt;
++      return fallback;
+     }
+ 
+     const char* deviceName(const wlr_input_device* device) {
+@@ -1308,6 +1354,11 @@
+   View& Server::adoptView(std::unique_ptr<View> view) {
+     View& adopted = m_registry.add(std::move(view));
+     assignLaunchOriginFromEnvironment(adopted);
++    if (!adopted.m_launchPlacementPending) {
++      if (Workspace* caller = callerWorkspace(*this, adopted.pid())) {
++        adopted.m_callerWorkspace = caller->reserveForLaunch();
++      }
++    }
+     return adopted;
+   }
+ 
+@@ -1708,7 +1759,9 @@
+     }
+ 
+     Workspace* launchWorkspace = nullptr;
+-    if (compositorIssued) {
++    // The Noctalia dock and taskbar send a seat serial without a source surface.
++    // Remember placement without changing which tokens are trusted for focus.
++    if (compositorIssued || (token->seat != nullptr && token->surface == nullptr)) {
+       if (Output* output = outputFromWlr(preferredOutput()); output != nullptr && output->workspaceGroup() != nullptr) {
+         launchWorkspace = output->workspaceGroup()->active();
+         if (m_scratchpadManager != nullptr && joinsScratchpad) {
+@@ -1790,7 +1843,7 @@
+     const bool assigned = workspace != nullptr
+         && tokenName != nullptr
+         && view.assignLaunchOrigin(tokenName, std::move(launchWorkspace), timeoutMsec, watch->launchScratchpad);
+-    if (assigned) {
++    if (assigned && (watch->compositorIssued || watch->inputBacked)) {
+       view.m_openingFocusIntent = std::max(view.m_openingFocusIntent, watch->createdAt);
+     }
+     watch->launchWorkspace.reset();
+@@ -1813,15 +1866,12 @@
+     if (m_xdgActivation == nullptr || view.pid() <= 0) {
+       return;
+     }
+-    const std::optional<std::string> tokenName = processEnvironmentValue(view.pid(), kLaunchTokenEnvironment);
++    const std::optional<std::string> tokenName = processLaunchToken(view.pid());
+     if (!tokenName || tokenName->empty()) {
+       return;
+     }
+     wlr_xdg_activation_token_v1* token = wlr_xdg_activation_v1_find_token(m_xdgActivation, tokenName->c_str());
+-    const auto* watch = token != nullptr ? static_cast<ActivationTokenWatch*>(token->data) : nullptr;
+-    if (watch == nullptr || !watch->compositorIssued) {
+-      return;
+-    }
++    // claimLaunchOrigin accepts only a live, unclaimed token with a recorded workspace.
+     claimLaunchOrigin(view, token);
+   }
+ 
+--- a/src/view/view.h
++++ b/src/view/view.h
+@@ -819,6 +819,7 @@
+     void enterForeignOutput();
+     void enterForeignOutput(Output* output);
+     void leaveForeignOutput();
++    [[nodiscard]] Workspace* openingWorkspace(const ResolvedWindowRule& rule) const;
+     bool assignLaunchOrigin(
+         std::string_view token, std::shared_ptr<WorkspaceLaunchAnchor> workspace, uint32_t timeoutMsec,
+         std::string_view scratchpad
+@@ -991,6 +992,8 @@
+     bool m_mapped = false;
+     bool m_hasEverMapped = false;
+     bool m_launchPlacementPending = false;
++    // A hint, not a reservation: an unmapped child must not keep an empty workspace alive.
++    std::weak_ptr<WorkspaceLaunchAnchor> m_callerWorkspace;
+     std::shared_ptr<WorkspaceLaunchAnchor> m_launchWorkspace;
+     std::string m_launchScratchpad;
+     std::optional<std::string> m_launchToken;
+--- a/src/view/view_lifecycle.cpp
++++ b/src/view/view_lifecycle.cpp
+@@ -210,6 +210,20 @@
+     self->roleDestroyed();
+   }
+ 
++  Workspace* View::openingWorkspace(const ResolvedWindowRule& rule) const {
++    if (rule.defaultWorkspace || rule.defaultOutput || rule.defaultScratchpad || rule.defaultPinned.value_or(false)) {
++      return nullptr;
++    }
++    if (m_launchWorkspace != nullptr) {
++      return m_launchWorkspace->workspace;
++    }
++    if (View* parent = shellParent()) {
++      return parent->pinned() ? nullptr : parent->workspace();
++    }
++    auto caller = m_callerWorkspace.lock();
++    return caller != nullptr ? caller->workspace : nullptr;
++  }
++
+   void View::handleMap() {
+     m_hasEverMapped = true;
+     // The XDG map signal is emitted before the root surface commit signal.
+@@ -293,7 +307,7 @@
+     const bool keepTypingFocus = m_server->protectsTypingFocus(*this, focusIntent);
+     const bool placed = !attached();
+     if (placed) {
+-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
++      Workspace* launchWorkspace = openingWorkspace(rule);
+       if (!launchRuleOverride && m_workspace == nullptr && launchWorkspace != nullptr) {
+         setWorkspace(launchWorkspace, false, LayoutAttachOrigin::OpeningView);
+       } else if (launchRuleOverride && m_workspace != nullptr) {
+@@ -307,6 +321,7 @@
+         setOnActiveWorkspace(true);
+       }
+     }
++    m_callerWorkspace.reset();
+     bool assignedScratchpad = false;
+     if (placed && rule.defaultScratchpad) {
+       if (ScratchpadManager* scratchpad = m_server->scratchpadManager();
+@@ -406,10 +421,10 @@
+     Workspace* preferredWorkspace = preferredOutput != nullptr && preferredOutput->workspaceGroup() != nullptr
+         ? preferredOutput->workspaceGroup()->active()
+         : nullptr;
+-    const bool launchPlacementSilent = launchPlacementUsed
+-        && (assignedLaunchScratchpad ? m_server->scratchpadManager()->activeOn(preferredOutput)
+-                    != m_server->scratchpadManager()->nameFor(this)
+-                                     : m_workspace != preferredWorkspace);
++    // A background caller (including an attached dialog's parent) must not switch the seat back.
++    const bool launchPlacementSilent = assignedLaunchScratchpad
++        ? m_server->scratchpadManager()->activeOn(preferredOutput) != m_server->scratchpadManager()->nameFor(this)
++        : !assignedScratchpad && !pinned() && workspace() != nullptr && workspace() != preferredWorkspace;
+     if (m_launchPlacementPending) {
+       clearLaunchPlacement(!launchPlacementUsed, !launchPlacementUsed);
+     }
+@@ -881,7 +896,7 @@
+ 
+       // Resolve the workspace this view will attach to, so the output and layout that will actually arrange it are the
+       // ones that size the first configure.
+-      Workspace* launchWorkspace = m_launchWorkspace != nullptr ? m_launchWorkspace->workspace : nullptr;
++      Workspace* launchWorkspace = openingWorkspace(rule);
+       Workspace* target = launchRuleOverride ? nullptr : (m_workspace != nullptr ? m_workspace : launchWorkspace);
+       Output* preferred = m_server->outputFromWlr(m_server->preferredOutput());
+       WorkspaceGroup* targetGroup = target != nullptr

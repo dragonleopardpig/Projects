@@ -149,6 +149,14 @@ randomizes its wallpaper transition. The Home Manager daily timer adds one
 safe-for-work landscape wallpaper from Wallhaven to that folder. The OLO wallpaper remains
 the fallback when the folder is empty.
 
+If you switch workspaces while an app starts, its window opens on the
+workspace that launched it and leaves keyboard focus where you moved it.
+Umbriel uses the launch token or the window's declared parent. For a command
+started in a terminal without a token, it follows the process tree back to
+the nearest window with an unambiguous workspace. If none is available,
+normal placement applies. Explicit window rules and scratchpads still apply.
+After changing the compositor binary, log out and back in to load it.
+
 The sky-blue NixOS snowflake opens the native launcher, also bound to
 **Super+Space**. Its full-screen, eight-column icon grid starts with all
 applications alphabetically, with search above the grid, categories, recent
@@ -223,6 +231,7 @@ From the `noctalia` directory:
 ```sh
 nix flake check path:. --accept-flake-config
 nix run path:.#check-lock --accept-flake-config
+python3 suite/test-launch-e2e.py "$(nix build --no-link --print-out-paths .#umbriel)/bin/umbriel"
 ```
 
 The build checks Noctalia/Umbriel/Foot configs, GPU-selection fixtures and

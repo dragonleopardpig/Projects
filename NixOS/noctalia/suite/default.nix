@@ -32,6 +32,8 @@ let
       # A pad hides when its last window closes; only its own spawn_when_empty joins it, so
       # Super+Q and other launches tile on the workspace while the agent pad is open.
       ./umbriel-scratchpad-close-and-launch.patch
+      # Keep a delayed shell command or launcher app on the workspace that started it.
+      ./umbriel-calling-workspace.patch
     ];
   });
   lockAndBlank = pkgs.writeShellApplication {
