@@ -1,6 +1,6 @@
 # Daily shortcuts in Noctalia Suite
 
-The existing Hyprland bindings in `home.nix` are the source for these bindings.
+These bindings are defined in [umbriel.nix](umbriel.nix); the familiar application chords follow the Hyprland session.
 `Mod` is **Super** in the Noctalia Suite session.
 
 ## Familiar applications
@@ -14,7 +14,7 @@ The existing Hyprland bindings in `home.nix` are the source for these bindings.
 | Super+P | Proton VPN |
 | Super+W | Walker |
 | Super+B | btop in Kitty |
-| Super+N | Strata file browser |
+| Super+H | HyprFM file manager |
 | Super+S | Sioyek, new window |
 | Super+Y | Yazi in Kitty |
 | Super+M | Minder |
@@ -69,8 +69,8 @@ Umbriel uses the dwindle layout by default.
 | Media play / pause / next / previous keys | Native media controls |
 | F5 / F6, brightness keys | Brightness down / up for the selected monitor |
 | F1, Ctrl+Super+L, Ctrl+Alt+L | Lock, then power off monitors; keyboard-only wake |
-| F7, display-switch key | Cycle external-only, internal-only, extended displays |
-| F8 | DDC input 0x0f on a desktop without an internal panel |
+| F7, display-switch key | Cycle laptop only, duplicate, extend, external only |
+| F8 | Switch the focused external monitor to DDC input 0x0f |
 | Super+F7 | Restore Sioyek keyboard lighting |
 
 Plain captures copy to the clipboard. Choose **Region + annotate** in the menu
@@ -80,15 +80,15 @@ Numbered captures save directly to `Pictures/Screenshots/<series>/` with filenam
 `<series>-01.png`, `<series>-02.png`, and so on. The first capture creates a
 timestamped series folder.
 The display-cycle helper enables the destination before disabling any output.
-With one display, F7 opens Noctalia's Monitor controls. F8 detects hardware at
-runtime and leaves laptop inputs alone.
+With one display, F7 opens Noctalia's Monitor controls. F7 follows the Win+P
+order; in Duplicate the external screen is the main desktop and the laptop panel
+mirrors it.
 
 ## Additional Suite shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | Super+Return | OLO-Neon Foot terminal |
-| Super+Shift+N | Nemo file manager |
 | Super+Space | Full-screen app grid and search (also the bar's NixOS snowflake) |
 | Super+Shift+V | Clipboard history |
 | Super+Comma | Settings and theme selection |
@@ -97,7 +97,8 @@ runtime and leaves laptop inputs alone.
 | Super+O | Overview |
 | Super+Ctrl+F | True fullscreen |
 | Super+Shift+T | Toggle floating |
-| Super+Shift+arrows | Move window/column |
+| Super+Shift+D | Annotate the screen |
+| Super+Alt+Z | Toggle Wayscriber screen drawing |
 | Super+R | Cycle column width |
 
 ## Compositor differences
@@ -106,8 +107,7 @@ runtime and leaves laptop inputs alone.
   Super+Z provides window zoom by maximizing to the display edges.
 - Umbriel owns workspaces per output, so numbers refer to positions on the
   current display rather than Hyprland's globally numbered/swapped workspaces.
-- F7 supports internal-only, external-only, and extended modes. This pinned
-  compositor does not expose a mirror action, so duplicate mode is omitted.
+- F7 Duplicate uses the suite's Umbriel output-mirroring patch.
 - Use Super+right drag for resizing. Hyprland's alternate Super+Alt+left-drag
   resize gesture is not configurable in this Umbriel version.
 - Ctrl+Super+A reloads shell configuration; it does not restart a stuck process.

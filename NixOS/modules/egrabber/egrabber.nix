@@ -131,6 +131,21 @@ let
     ];
     runScript = "bash";
   };
+
+  # eGrabber Studio's launcher. It lives here, not in home.nix, so it exists
+  # only on hosts that have the drivers and euresys-fhs.
+  studioDesktopItem = pkgs.makeDesktopItem {
+    name = "euresys-studio";
+    desktopName = "eGrabber Studio";
+    exec = "${pkgs.x11-run}/bin/x11-run euresys-fhs -c \"QT_QPA_PLATFORM=xcb /opt/euresys/egrabber/studio/studio\"";
+    icon = "euresys-studio";
+    comment = "Euresys eGrabber Studio for CoaxLink/GrabLink frame grabbers";
+    categories = [ "Utility" "Engineering" ];
+    terminal = false;
+  };
+  studioIcon = pkgs.runCommand "euresys-studio-icon" { } ''
+    install -Dm444 ${../../assets/euresys-studio.png} $out/share/icons/hicolor/256x256/apps/euresys-studio.png
+  '';
 in
 {
   options.hardware.euresys = {
@@ -180,7 +195,7 @@ in
   boot.kernelModules = [ "memento" "coaxlink" "grablink" ];
 
   # Make the FHS environment available system-wide
-  environment.systemPackages = [ euresysFHS ];
+  environment.systemPackages = [ euresysFHS studioDesktopItem studioIcon ];
 
   # Persistent directories for vendor software installed via FHS env
   systemd.tmpfiles.rules = [

@@ -46,15 +46,6 @@ in
     setSessionVariables = false;
   };
 
-  xdg.desktopEntries.euresys-studio = {
-    name = "eGrabber Studio";
-    exec = "${pkgs.x11-run}/bin/x11-run euresys-fhs -c \"QT_QPA_PLATFORM=xcb /opt/euresys/egrabber/studio/studio\"";
-    icon = "euresys-studio";
-    comment = "Euresys eGrabber Studio for CoaxLink/GrabLink frame grabbers";
-    categories = [ "Utility" "Engineering" ];
-    terminal = false;
-  };
-
   # Install the launcher in the user's applications directory so Walker sees
   # this entry before any system desktop entries from older generations.
   home.file.".local/share/applications/io.github.HakanSeven12.OpenCadStudio.desktop".text = ''
@@ -87,10 +78,6 @@ in
 
   # Desktop Control skill for Antigravity AI agent (available across all hosts)
   home.file.".gemini/config/skills/desktop-control/SKILL.md".source = ./skills/desktop-control/SKILL.md;
-
-  home.file.".local/share/icons/hicolor/256x256/apps/euresys-studio.png" = {
-    source = ./assets/euresys-studio.png;
-  };
 
   home.file.".local/share/icons/hicolor/256x256/apps/filelusync.png" = {
     source = ./assets/filelu.png;

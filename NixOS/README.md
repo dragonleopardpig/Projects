@@ -26,7 +26,7 @@ NixOS/
 |   |-- X299-SSD/          # X299-SSD, NVIDIA config (MIGRATE.md)
 |   |-- M90aPro/           # Laptop: Prime, storage pool, backup, boot menu, second user (MIGRATE.md)
 |   +-- PortableSSD/       # disko layout (INSTALL.md)
-|-- modules/               # impermanence, guest, remote access, sync tools, WinApps, eGrabber, ...
+|-- modules/               # impermanence, guest, remote access, sync tools, WinApps, eGrabber (not enabled on any host), ...
 |-- noctalia/              # Noctalia Suite desktop, a sub-flake
 |-- ags/                   # AGS bar for the Hyprland session
 |-- packages/              # Local packages and migration tools
@@ -138,7 +138,7 @@ NixOS/
 - `brightness-ctl`: Unified brightness (internal backlight, ddcci or ddcutil)
 - `wallpaper-of-the-day`: Downloads one safe-for-work landscape wallpaper from Wallhaven per day
 
-**Desktop entries**: eGrabber Studio (X11, through `x11-run`), Sioyek PDF viewer, DVI Viewer (`dvi-view`: dvipdfmx, then Sioyek)
+**Desktop entries**: Sioyek PDF viewer, DVI Viewer (`dvi-view`: dvipdfmx, then Sioyek)
 
 ### Cloud Sync
 

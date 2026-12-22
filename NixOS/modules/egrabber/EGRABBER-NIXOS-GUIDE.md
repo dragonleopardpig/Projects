@@ -152,7 +152,9 @@ so the vendor installer has somewhere to write.
 
 ## Step 4: Import the Module
 
-In your host's `default.nix`:
+No host in this repository imports the module at present. Enabling it needs the vendor driver sources from Step 1, `hardware.euresys.enable = true`, and an `--impure` build when the sources come from `sources.nix`. The module also installs the eGrabber Studio launcher (run through `x11-run`).
+
+In your host's `default.nix` (X299-SSD shown):
 
 ```nix
 {
@@ -160,18 +162,18 @@ In your host's `default.nix`:
     ./hardware-configuration.nix
     ./nvidia.nix
     ../../modules/egrabber/egrabber.nix
+    ../../modules/egrabber/sources.nix
   ];
-  networking.hostName = "X299";
+  hardware.euresys.enable = true;
 }
 ```
 
-The host can also optionally import `../../modules/egrabber/sources.nix` when the
-file exists, so your local source paths stay out of GitHub.
+`sources.nix` is git-ignored so local source paths stay out of GitHub.
 
 ## Step 5: Build and Switch
 
 ```bash
-sudo nixos-rebuild switch --flake .#X299
+sudo nixos-rebuild switch --impure --flake path:.#X299-SSD
 ```
 
 After switching (or rebooting), verify:
@@ -210,7 +212,7 @@ After running the vendor installer, rebuild to trigger the activation script tha
 creates `qt.conf`:
 
 ```bash
-sudo nixos-rebuild switch --flake .#X299
+sudo nixos-rebuild switch --impure --flake path:.#X299-SSD
 ```
 
 ## Step 8: Launch the GUI Tools
