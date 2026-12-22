@@ -202,6 +202,10 @@ inputs.disko.lib.testLib.makeDiskoTest {
         mid = machine.succeed("cat /etc/machine-id").strip()
         assert len(mid) == 32, f"bad machine-id {mid!r}"
 
+        # A root whose top directory has not changed for longer than the
+        # retention period must still be kept for that period after this boot.
+        machine.succeed("touch -d 2020-01-01 /")
+
         machine.shutdown()
         machine.start()
         machine.wait_for_unit("multi-user.target")
@@ -209,6 +213,9 @@ inputs.disko.lib.testLib.makeDiskoTest {
 
         # Wiped
         machine.fail("test -e /root-canary")
+        machine.succeed("mkdir -p /run/top && mount -t btrfs -o subvol=/,ro /dev/mapper/${mapper} /run/top")
+        machine.succeed("ls /run/top/old_roots/2020-01-01_*/root-canary")
+        machine.succeed("umount /run/top")
         machine.fail("test -e /etc/etc-canary")
         machine.fail("test -e /tmp/tmp-canary")
         machine.succeed("test \"$(stat -c %a /tmp)\" = 1777")

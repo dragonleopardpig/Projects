@@ -123,8 +123,13 @@ class SwitchTests(unittest.TestCase):
         fake = FakeSystem([session("7", "thinky", 1)], lock_sets_hint=False)
         slept = []
         su.do_switch([1, 2, 3], fake, tty(1), slept.append)
-        self.assertLessEqual(sum(slept), 2.5)
-        self.assertEqual(fake.switched_to(), [2])
+        self.assertLessEqual(sum(slept), 5.5)
+
+    def test_no_switch_when_the_screen_does_not_lock(self):
+        fake = FakeSystem([session("7", "thinky", 1)], lock_sets_hint=False)
+        self.assertEqual(su.do_switch([1, 2, 3], fake, tty(1), no_sleep), 1)
+        self.assertEqual(fake.switched_to(), [])
+        self.assertTrue(any("did not lock" in n for n in fake.notes()))
 
     def test_failed_switch_is_reported(self):
         fake = FakeSystem([session("7", "thinky", 1)], switch_ok=False)

@@ -96,8 +96,8 @@ def pick_target(vts, current, desktops):
     return (later or taken)[0], False
 
 
-def lock(runner, session, wait=2.0, sleep=time.sleep):
-    """Lock the session and wait until the shell reports it locked."""
+def lock(runner, session, wait=5.0, sleep=time.sleep):
+    """Lock the session; True only once the shell reports it locked."""
     result = runner(["noctalia", "msg", "session", "lock"])
     if result.returncode != 0 or "error" in (result.stdout or ""):
         runner(["loginctl", "lock-session", session["Id"]])
@@ -105,10 +105,11 @@ def lock(runner, session, wait=2.0, sleep=time.sleep):
     for _ in range(steps):
         state = parse_props(runner(["loginctl", "show-session", session["Id"], "-p", "LockedHint"]).stdout)
         if state.get("LockedHint") == "yes":
-            break
+            # The lock surface is mapped when the hint flips; let it draw one frame.
+            sleep(0.2)
+            return True
         sleep(0.1)
-    # The lock surface is mapped when the hint flips; let it draw one frame.
-    sleep(0.2)
+    return False
 
 
 def change_vt(runner, vt):
@@ -132,8 +133,10 @@ def do_switch(vts, runner=run, read_active=None, sleep=time.sleep):
         return 1
     if not free:
         notify(runner, f"Every login screen is in use; going to the session on VT{target}.")
-    if mine is not None:
-        lock(runner, mine, sleep=sleep)
+    if mine is not None and not lock(runner, mine, sleep=sleep):
+        # Fail closed: an unlocked desktop left behind is open to the next person.
+        notify(runner, "The screen did not lock, so the screen was not switched.")
+        return 1
     if not change_vt(runner, target):
         notify(runner, f"Could not change to VT{target}.")
         return 1

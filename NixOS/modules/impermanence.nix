@@ -226,6 +226,9 @@ in
           # Two boots within the same second would collide.
           [ -e "/btrfs_tmp/old_roots/$stamp" ] && stamp="$stamp-$$"
           mv /btrfs_tmp/@root "/btrfs_tmp/old_roots/$stamp"
+          # The name records the last change; the retention age below counts from
+          # now, or a root untouched for that long would be deleted at once.
+          touch "/btrfs_tmp/old_roots/$stamp"
         fi
 
         # Nested subvolumes (e.g. created by podman or systemd-machined)

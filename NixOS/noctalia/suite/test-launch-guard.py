@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Failure, "Ask agent" chosen: agent terminal with the report as prompt.
     assert launch("sh", "-c", "echo boom; exit 3", action="agent") == 3
     log = calls.read_text()
-    assert "term --class kitty-agent -d " + str(root) + " -e /fake/agent-status run -i " in log, log
+    assert "term --class kitty-agent -d " + str(root) + ' -e /fake/agent-status --settings {"toolPermission":"request-review"} -i ' in log, log
     assert "boom" in log and "exit code 3" in log
 
     # Missing program: reported as 127.

@@ -122,6 +122,8 @@ class ConfigManager:
 
         for f in folders:
             if Path(f["local_path"]).resolve() == Path(local_abs):
+                if mode == "bisync" and (f.get("remote_path"), f.get("mode")) != (remote_path, mode):
+                    f["baseline_pending"] = True
                 f["remote_path"] = remote_path
                 f["mode"] = mode
                 f["enabled"] = True
@@ -138,7 +140,7 @@ class ConfigManager:
             "status": "idle",
             "last_sync": "Never",
             "error": "",
-            "resync_needed": True if mode == "bisync" else False,
+            "baseline_pending": mode == "bisync",
         }
         folders.append(entry)
         self.data["folders"] = folders
@@ -150,7 +152,7 @@ class ConfigManager:
         self.data["folders"] = [f for f in self.get_folders() if f["id"] != folder_id]
         self.save()
 
-    def update_folder_status(self, folder_id: str, status: str, last_sync: str = None, error: str = "", resync_needed: bool = False):
+    def update_folder_status(self, folder_id: str, status: str, last_sync: str = None, error: str = ""):
         self.reload_if_needed()
         for f in self.get_folders():
             if f["id"] == folder_id:
@@ -158,9 +160,61 @@ class ConfigManager:
                 if last_sync:
                     f["last_sync"] = last_sync
                 f["error"] = error
-                f["resync_needed"] = resync_needed
+                if status == "idle" and last_sync:  # a success
+                    f.pop("baseline_pending", None)
                 break
         self.save()
+
+
+# --- Data safety (audit 2026-12-22) ---------------------------------------
+# bisync: --resync only builds the first baseline (or when the user asks), never
+# after a failure, because it copies back whatever was deleted on one side.
+# One-way sync: never from an empty source, at most MAX_DELETE deletions, and
+# replaced or deleted files are kept BACKUP_KEEP_DAYS days.
+MAX_DELETE = 100
+BACKUP_KEEP_DAYS = 30
+BACKUP_DIR_NAME = ".sync-backups"
+STAMP_FMT = "%Y-%m-%d_%H-%M-%S"
+
+
+def backup_root(folder: dict) -> str:
+    """Where a one-way sync moves the files it would otherwise destroy."""
+    fid = str(folder.get("id") or "folder")
+    if folder.get("mode") == "sync_down":
+        return str(LOG_FILE.parent / "backups" / fid)
+    remote = folder["remote_path"]
+    if ":" in remote:
+        return f"{remote.split(':', 1)[0]}:{BACKUP_DIR_NAME}/{fid}"
+    return str(Path(remote).parent / BACKUP_DIR_NAME / fid)
+
+
+def source_is_empty(rclone: str, source: str) -> bool:
+    """True when the source is empty or cannot be listed."""
+    try:
+        listing = subprocess.run([rclone, "lsf", source, "--max-depth", "1"],
+                                 capture_output=True, text=True, timeout=300)
+    except Exception:
+        return True
+    names = [n for n in listing.stdout.splitlines() if n.rstrip("/") != BACKUP_DIR_NAME]
+    return listing.returncode != 0 or not names
+
+
+def prune_backups(rclone: str, root: str, now: datetime.datetime | None = None):
+    """Remove the dated backup directories older than BACKUP_KEEP_DAYS."""
+    limit = (now or datetime.datetime.now()) - datetime.timedelta(days=BACKUP_KEEP_DAYS)
+    try:
+        listing = subprocess.run([rclone, "lsf", root, "--dirs-only"],
+                                 capture_output=True, text=True, timeout=300)
+        for name in listing.stdout.splitlines():
+            try:
+                stamp = datetime.datetime.strptime(name.rstrip("/"), STAMP_FMT)
+            except ValueError:
+                continue
+            if stamp < limit:
+                subprocess.run([rclone, "purge", f"{root}/{name.rstrip('/')}"],
+                               capture_output=True, text=True, timeout=600)
+    except Exception:
+        pass
 
 
 class RcloneOps:
@@ -279,7 +333,6 @@ class RcloneOps:
         local_path = folder["local_path"]
         remote_path = folder["remote_path"]
         mode = folder.get("mode", "bisync")
-        resync = folder.get("resync_needed", False)
 
         if not Path(local_path).exists():
             return False, f"Local path '{local_path}' does not exist"
@@ -314,18 +367,28 @@ class RcloneOps:
             except Exception:
                 pass
 
-        # Bisync requires --resync on first run, or when explicitly requested
-        is_first_sync = folder.get("last_sync") in ("Never", None, "", "null")
-        needs_resync = resync or is_first_sync
+        # A baseline (--resync) only for a folder that has none yet, or on request
+        needs_resync = mode == "bisync" and bool(
+            folder.get("force_resync")
+            or folder.get("baseline_pending")
+            or folder.get("last_sync") in ("Never", None, "", "null"))
 
         if mode == "bisync":
-            cmd = [rclone, "bisync", local_path, remote_path, "--max-lock", "15m", "--verbose"]
+            cmd = [rclone, "bisync", local_path, remote_path, "--max-lock", "15m", "--resilient", "--recover", "--color", "NEVER", "--verbose"]
             if needs_resync:
                 cmd.append("--resync")
-        elif mode == "sync_up":
-            cmd = [rclone, "sync", local_path, remote_path, "--verbose"]
-        elif mode == "sync_down":
-            cmd = [rclone, "sync", remote_path, local_path, "--verbose"]
+        elif mode in ("sync_up", "sync_down"):
+            source, dest = (local_path, remote_path) if mode == "sync_up" else (remote_path, local_path)
+            if source_is_empty(rclone, source):
+                return False, (f"Not synced: '{source}' is empty or unreadable, "
+                               "so syncing it would delete the other side")
+            stamp = datetime.datetime.now().strftime(STAMP_FMT)
+            cmd = [rclone, "sync", source, dest, "--verbose",
+                   "--backup-dir", f"{backup_root(folder)}/{stamp}"]
+            if ":" in remote_path and not remote_path.split(":", 1)[1].strip("/"):
+                cmd += ["--exclude", f"/{BACKUP_DIR_NAME}/**"]
+            if not folder.get("allow_deletes"):
+                cmd += ["--max-delete", str(MAX_DELETE)]
         else:
             return False, f"Unknown sync mode: {mode}"
 
@@ -395,14 +458,17 @@ class RcloneOps:
                 )
 
             if retcode == 0:
+                if mode in ("sync_up", "sync_down"):
+                    prune_backups(rclone, backup_root(folder))
                 return True, "Sync completed successfully"
 
-            # Auto-retry with --resync if bisync was aborted and needs recovery
-            if mode == "bisync" and "--resync" not in cmd and "Must run --resync to recover" in stderr_str:
-                retry_cmd = cmd + ["--resync"]
-                retcode, stdout_str, stderr_str = run_logged_cmd(retry_cmd, 14400)
-                if retcode == 0:
-                    return True, "Sync completed successfully"
+            if mode == "bisync" and ("Must run --resync to recover" in stderr_str
+                                     or "cannot find prior Path1 or Path2 listings" in stderr_str):
+                return False, ("The two sides need a new baseline. Check them, then run: "
+                               f'protondrive-control resync "{local_path}" (this copies back deleted files)')
+            if "--max-delete threshold reached" in stderr_str:
+                return False, (f"Stopped: more than {MAX_DELETE} files would be deleted. If that is "
+                               f'intended, run: protondrive-control allow-deletes "{local_path}"')
 
             # Parse meaningful error message
             error_lines = [
@@ -782,10 +848,10 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
                         config_mgr.update_folder_status(entry["id"], "syncing")
                         send_notification("Proton Drive Sync", f"Sync already running for {Path(local_path).name}")
                     elif ok:
-                        config_mgr.update_folder_status(entry["id"], "idle", last_sync=now_str, error="", resync_needed=False)
+                        config_mgr.update_folder_status(entry["id"], "idle", last_sync=now_str, error="")
                         send_notification("Proton Drive Sync", f"✔ Successfully synced {Path(local_path).name} to Proton Drive!")
                     else:
-                        config_mgr.update_folder_status(entry["id"], "error", last_sync=now_str, error=msg, resync_needed=(entry.get("mode") == "bisync"))
+                        config_mgr.update_folder_status(entry["id"], "error", last_sync=now_str, error=msg)
                         send_notification("Proton Drive Sync", f"⚠ Error syncing {Path(local_path).name}: {msg}", urgency="critical")
                     GLib.idle_add(Gtk.main_quit)
 
@@ -1146,7 +1212,7 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
                     entry = config_mgr.add_folder(local_path, remote_path, mode)
                     self.refresh_folder_list()
                     if self.tray_ref:
-                        self.tray_ref.sync_folder_thread(entry, resync=True)
+                        self.tray_ref.sync_folder_thread(entry)
             dialog.destroy()
 
         def on_remove_folder(self, _btn):
@@ -1452,13 +1518,11 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
             self.settings_window.show_all()
             self.settings_window.present()
 
-        def sync_folder_thread(self, folder: dict, resync: bool = False):
+        def sync_folder_thread(self, folder: dict):
             f_id = folder["id"]
             if f_id in self.syncing_folders:
                 return
             self.syncing_folders.add(f_id)
-            if resync:
-                folder["resync_needed"] = True
 
             config_mgr.update_folder_status(f_id, "syncing")
             GLib.idle_add(self.set_tray_icon, "protondrive-syncing")
@@ -1477,11 +1541,11 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
                     return
 
                 if success:
-                    config_mgr.update_folder_status(f_id, "idle", last_sync=now_str, error="", resync_needed=False)
+                    config_mgr.update_folder_status(f_id, "idle", last_sync=now_str, error="")
                     if config_mgr.data.get("notify_on_sync", False):
                         send_notification("Proton Drive Sync", f"✔ Completed: {Path(folder['local_path']).name}")
                 else:
-                    config_mgr.update_folder_status(f_id, "error", last_sync=now_str, error=msg, resync_needed=(folder.get("mode") == "bisync"))
+                    config_mgr.update_folder_status(f_id, "error", last_sync=now_str, error=msg)
                     send_notification("Proton Drive Sync", f"⚠ Error in {Path(folder['local_path']).name}: {msg}", urgency="critical")
 
                 GLib.idle_add(self._on_sync_finished)
@@ -1516,7 +1580,7 @@ def run_gui_app(start_mode: str = "tray", extra_arg: str = None):
 def main():
     parser = argparse.ArgumentParser(description="Proton Drive Sync & Tray Tool")
     parser.add_argument("command", nargs="?", default="tray",
-                        choices=["tray", "settings", "add", "remove", "is-synced", "not-synced", "sync-all", "mount", "unmount", "status"],
+                        choices=["tray", "settings", "add", "remove", "is-synced", "not-synced", "sync-all", "mount", "unmount", "status", "resync", "allow-deletes"],
                         help="Action to perform")
     parser.add_argument("target", nargs="?", default=None, help="Target folder")
 
@@ -1582,6 +1646,24 @@ def main():
             if not ok:
                 all_ok = False
         sys.exit(0 if all_ok else 1)
+
+    elif args.command in ("resync", "allow-deletes"):
+        target = str(Path(clean_target).resolve()) if clean_target else None
+        entry = next((f for f in config_mgr.get_folders()
+                      if str(Path(f["local_path"]).resolve()) == target), None)
+        wanted = ("bisync",) if args.command == "resync" else ("sync_up", "sync_down")
+        if not entry or entry.get("mode", "bisync") not in wanted:
+            print(f"'{args.command}' needs a synced folder in mode {' or '.join(wanted)}: {target}")
+            sys.exit(1)
+        once = "force_resync" if args.command == "resync" else "allow_deletes"
+        ok, msg = RcloneOps.sync_folder({**entry, once: True})
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if ok:
+            config_mgr.update_folder_status(entry["id"], "idle", last_sync=now_str, error="")
+        else:
+            config_mgr.update_folder_status(entry["id"], "error", error=msg)
+        print(f"[{'OK' if ok else 'ERROR'}] {msg}")
+        sys.exit(0 if ok else 1)
 
     elif args.command in ("tray", "settings", "add", "remove"):
         run_gui_app(start_mode=args.command, extra_arg=clean_target)

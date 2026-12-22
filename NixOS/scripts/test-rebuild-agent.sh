@@ -4,10 +4,10 @@ script=$(realpath "${1:-$(dirname "$0")/rebuild-agent.sh}")
 temporary=$(mktemp -d)
 trap 'rm -rf "$temporary"' EXIT
 mkdir -p "$temporary/Projects/NixOS"
-cat > "$temporary/Projects/NixOS/rebuild.sh" <<'EOF'
-#!/usr/bin/env bash
+cat > "$temporary/Projects/NixOS/rebuild.sh" <<EOF
+#!$BASH
 printf 'fixture rebuild output\n'
-exit "${FIXTURE_EXIT:-0}"
+exit "\${FIXTURE_EXIT:-0}"
 EOF
 chmod +x "$temporary/Projects/NixOS/rebuild.sh"
 export HOME="$temporary"
@@ -26,10 +26,14 @@ for option in enabled disabled; do
   export FIXTURE_EXIT=42
   if rebuild boot CRUCIAL-SSD > "$temporary/output" <<< n; then exit 1; else status=$?; fi
   [[ $status == 42 && ! -e $HANDOFF_FILE ]]
+  # A bare Enter declines.
+  if rebuild boot CRUCIAL-SSD > "$temporary/output" <<< ''; then exit 1; else status=$?; fi
+  [[ $status == 42 && ! -e $HANDOFF_FILE ]]
   if rebuild boot CRUCIAL-SSD > "$temporary/output" <<< y; then exit 1; else status=$?; fi
   [[ $status == 42 ]]
-  rg -q -- '--dangerously-skip-permissions' "$HANDOFF_FILE"
-  rg -q 'fixture rebuild output' "$HANDOFF_FILE"
+  if grep -q -- '--dangerously-skip-permissions' "$HANDOFF_FILE"; then exit 1; fi
+  grep -qF '{"toolPermission":"request-review"}' "$HANDOFF_FILE"
+  grep -q 'fixture rebuild output' "$HANDOFF_FILE"
   export AGENT_EXIT=9
   if rebuild boot CRUCIAL-SSD > "$temporary/output" <<< y; then exit 1; else status=$?; fi
   [[ $status == 42 ]]

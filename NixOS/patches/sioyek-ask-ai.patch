@@ -1235,7 +1235,7 @@ index 0000000..92edcc6
 +            finishRequest({}, tr("Could not start %1. Check that the agent and Python 3 are installed.").arg(agent->currentText()));
 +            return;
 +        }
-+        invocation = QStringList{python, QStringLiteral("-c"), QString::fromUtf8(adapter.readAll()), nativeAgent, executable};
++        invocation = QStringList{python, QStringLiteral("-I"), QStringLiteral("-c"), QString::fromUtf8(adapter.readAll()), nativeAgent, executable};
 +    }
 +
 +    const int page = attachmentPage >= 0 ? attachmentPage : readingPage;

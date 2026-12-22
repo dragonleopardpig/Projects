@@ -152,7 +152,9 @@ let
     # notify-send only; the app and kitty come from the session PATH as before.
     runtimeInputs = [ pkgs.python3 pkgs.libnotify ];
     text = ''
-      export LAUNCH_GUARD_AGENT=${lib.getExe agentStatus}
+      # agy itself, not `agent-status run`: that adds --dangerously-skip-permissions,
+      # and the prompt carries the failed app's output.
+      export LAUNCH_GUARD_AGENT="$HOME/.local/bin/agy"
       exec python3 ${./launch-guard.py} "$@"
     '';
   };

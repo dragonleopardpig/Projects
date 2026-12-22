@@ -778,6 +778,19 @@
           python3 ${./tests/test-gdrive-progress.py} ${./scripts/gdrive-sync.py}
           touch $out
         '';
+      # Drive sync scripts never resurrect or mass-delete files (audit 2026-12-22).
+      checks.x86_64-linux.sync-safety = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "sync-safety-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''
+          python3 ${./tests/test-sync-safety.py} ${./scripts/gdrive-sync.py}
+          python3 ${./tests/test-sync-safety.py} ${./scripts/protondrive-sync.py}
+          touch $out
+        '';
+      # Failed-rebuild hand-off: declines by default and never skips agy's permissions.
+      checks.x86_64-linux.rebuild-agent = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "rebuild-agent-checked" { } ''
+          bash ${./scripts/test-rebuild-agent.sh} ${./scripts/rebuild-agent.sh}
+          touch $out
+        '';
       # VM rehearsal of the M90aPro ext4 -> btrfs migration tool.
       checks.x86_64-linux.m90-migration = import ./tests/m90-migration.nix {
         inherit inputs;
