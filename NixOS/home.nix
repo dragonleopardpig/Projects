@@ -3791,6 +3791,7 @@ in
         "command:folder_open:script-binding uosc/open-file?Browse files (Ctrl+O)"
         "playlist"
         "<video,audio>subtitles"
+        "<has_sub>cycle:closed_caption_disabled:subtitles_shown@subtitles:no/yes=closed_caption!?Subtitles on/off (v)"
         "<has_audio>audio"
         "<has_chapter>chapters"
         "space"
@@ -3814,6 +3815,7 @@ in
     };
 
     # uosc reads #! labels in input.conf to build the right-click menu.
+    # scripts/mpv-subtitles.lua adds the tick to its Subtitles entry.
     extraInput = ''
       MBTN_RIGHT script-binding uosc/menu
       MENU script-binding uosc/menu
@@ -3826,7 +3828,8 @@ in
       # seek 0 absolute+exact; set pause no        #! Restart clip
       # script-binding uosc/show-in-directory      #! Show in folder
       # script-binding uosc/chapters               #! Chapters
-      # script-binding uosc/subtitles              #! Subtitles
+      v script-binding subtitles/toggle            #! Subtitles
+      # script-binding uosc/subtitles              #! Choose subtitles
       # script-binding uosc/audio                  #! Audio tracks
       # script-binding uosc/audio-device           #! Audio output
       # script-binding uosc/stream-quality         #! Stream quality
@@ -3839,6 +3842,8 @@ in
       # script-binding uosc/keybinds               #! Keyboard shortcuts
     '';
   };
+
+  xdg.configFile."mpv/scripts/subtitles.lua".source = ./scripts/mpv-subtitles.lua;
 
   # With keep-open, unpausing at the end just pauses again on the last frame.
   xdg.configFile."mpv/scripts/replay.lua".text = ''

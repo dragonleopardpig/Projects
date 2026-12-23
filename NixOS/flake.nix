@@ -772,6 +772,16 @@
           bash ${./tests/test-seed-localsend-tray.sh} ${./scripts/seed-localsend-tray.sh}
           touch $out
         '';
+      # Subtitles on/off button, right-click tick and key v in mpv and Luciole's player (scripts/mpv-subtitles.lua), with the settings home.nix writes.
+      checks.x86_64-linux.mpv-subtitles = let
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        files = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.home-manager.users.thinky.xdg.configFile;
+        config = pkgs.linkFarm "mpv-config" (map (name: { inherit name; path = files."mpv/${name}".source; })
+          [ "input.conf" "script-opts/uosc.conf" "scripts/subtitles.lua" ]);
+      in pkgs.runCommand "mpv-subtitles-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.mpv-unwrapped pkgs.ffmpeg-headless ]; } ''
+        python3 ${./tests/test-mpv-subtitles.py} ${config}
+        touch $out
+      '';
       # Google Drive tray: live rclone progress (scripts/gdrive-sync.py) with a real throttled rclone job.
       checks.x86_64-linux.gdrive-progress = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "gdrive-progress-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''
