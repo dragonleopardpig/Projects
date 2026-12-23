@@ -221,16 +221,20 @@ def windows_viewers():
     return [client for client in json.loads(result.stdout) if client["class"] == "Microsoft Windows"]
 
 
+def viewer_workspace(viewer):
+    inventory = umbriel("workspaces", "--json")
+    if inventory.returncode != 0:
+        raise ValueError("Could not locate the Windows viewer's workspace.")
+    return next((item for item in json.loads(inventory.stdout)
+                 if item["id"] == viewer.get("workspace")), None)
+
+
 def focus_windows(viewer, fullscreen):
     if desktop_backend() == "umbriel":
         identifier = viewer["id"]
         if not re.fullmatch(r"[0-9a-fA-F]+", identifier):
             raise ValueError("The existing Windows viewer has an invalid window identifier.")
-        inventory = umbriel("workspaces", "--json")
-        if inventory.returncode != 0:
-            raise ValueError("Could not locate the Windows viewer's workspace.")
-        workspace = next((item for item in json.loads(inventory.stdout)
-                          if item["id"] == viewer.get("workspace")), None)
+        workspace = viewer_workspace(viewer)
         if workspace is None:
             raise ValueError("The Windows viewer's workspace no longer exists. Try opening it again.")
         # Umbriel's window-focus selects a window within its own workspace;
@@ -280,6 +284,26 @@ def start_viewer(environment):
         )
 
 
+def show_new_viewer(viewer, fullscreen, report):
+    """Finish opening a viewer that has just appeared; None means try again later.
+
+    Umbriel can only make the focused window fullscreen. If the user moved to
+    another workspace while Windows was starting, leave their view and focus
+    alone and apply fullscreen once they go to the viewer.
+    """
+    if desktop_backend() == "umbriel":
+        workspace = viewer_workspace(viewer)
+        if not (workspace and workspace.get("focused")):
+            place = f" on workspace {workspace['index']}" if workspace else ""
+            if bool(viewer.get("fullscreen")) == fullscreen:
+                return f"Windows viewer is ready{place}."
+            mode = "fullscreen" if fullscreen else "windowed"
+            report(f"Windows viewer is open{place}. It becomes {mode} when you go there.")
+            return None
+    focus_windows(viewer, fullscreen)
+    return "Windows viewer is ready."
+
+
 def open_windows(fullscreen=None, report=None, selection=None):
     if report is None:
         report = lambda message: None
@@ -325,13 +349,22 @@ def open_windows(fullscreen=None, report=None, selection=None):
         return "Windows viewer launch requested."
     started = time.monotonic()
     retried = False
+    appeared = False
     while True:
         viewers = [viewer for viewer in windows_viewers()
                    if (viewer.get("id") or viewer.get("address")) not in stale_viewers]
         if viewers:
-            focus_windows(viewers[0], fullscreen)
-            return "Windows viewer is ready."
+            message = show_new_viewer(viewers[0], fullscreen, report)
+            if message:
+                return message
+            # The user may stay away for as long as they like.
+            appeared, started = True, time.monotonic()
+            time.sleep(0.5)
+            continue
         result = process.poll()
+        if result is not None and appeared:
+            return ("Windows viewer closed before it was shown. Windows was not stopped.\n"
+                    f"Connection details: {VIEWER_LOG}")
         if result is not None:
             # WinApps propagates the client's signal exit status. Retry a
             # killed client or a closed RDP port once, never a rejected login.

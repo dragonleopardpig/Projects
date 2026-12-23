@@ -107,7 +107,8 @@ class DesktopTests(unittest.TestCase):
                 winapps, "validate_settings", return_value=(4, 4, 125, True)
             ), patch.object(winapps, "windows_viewers", side_effect=[[], [viewer]]), patch.object(
                 winapps, "focus_windows"
-            ) as focus, patch.object(winapps.subprocess, "Popen") as launch:
+            ) as focus, patch.object(winapps, "viewer_workspace", return_value={"index": 4, "focused": True}
+            ), patch.object(winapps.subprocess, "Popen") as launch:
                 self.assertIn("ready", winapps.open_windows(selection=(4, 4, 125, True)))
                 environment = launch.call_args.kwargs["env"]
                 self.assertEqual(environment["WINAPPS_FULLSCREEN"], client_fullscreen)
@@ -120,12 +121,51 @@ class DesktopTests(unittest.TestCase):
             winapps, "container_state", return_value="exited"
         ), patch.object(winapps, "start_viewer") as start, patch.object(
             winapps, "focus_windows"
-        ) as focus, patch.object(winapps.time, "sleep"):
+        ) as focus, patch.object(winapps, "viewer_workspace", return_value={"index": 4, "focused": True}
+        ), patch.object(winapps.time, "sleep"):
             start.return_value.poll.return_value = 137
             self.assertIn("ready", winapps.open_windows(selection=(4, 4, 125, True)))
             self.assertEqual(start.call_count, 2)
             self.assertEqual(start.call_args.args[0]["UMBRIEL_SOCKET"], self.socket.getsockname())
             focus.assert_called_once_with(new, True)
+
+    def open_while_away(self, viewers, workspaces, fullscreen=True, status=None):
+        # Each round of the wait takes longer than VIEWER_TIMEOUT.
+        clock = iter(range(0, 10**6, 10 * winapps.VIEWER_TIMEOUT))
+        reports = []
+        with patch.object(winapps, "windows_viewers", side_effect=[[], *viewers]), patch.object(
+            winapps, "viewer_workspace", side_effect=workspaces
+        ), patch.object(winapps, "start_viewer") as start, patch.object(
+            winapps, "focus_windows"
+        ) as focus, patch.object(winapps.time, "sleep"), patch.object(
+            winapps.time, "monotonic", side_effect=lambda: next(clock)
+        ):
+            start.return_value.poll.return_value = status
+            message = winapps.open_windows(report=reports.append, selection=(4, 4, 125, fullscreen))
+            self.assertEqual(start.call_count, 1)
+        return message, reports, focus
+
+    def test_new_viewer_waits_for_the_user_to_come_back(self):
+        viewer = {"id": "abcd", "fullscreen": False}
+        away, here = {"index": 4, "focused": False}, {"index": 4, "focused": True}
+        message, reports, focus = self.open_while_away([[viewer]] * 4, [away, None, away, here])
+        self.assertIn("ready", message)
+        self.assertIn("workspace 4", reports[0])
+        focus.assert_called_once_with(viewer, True)
+
+    def test_new_viewer_that_needs_no_fullscreen_change_is_left_alone(self):
+        for fullscreen in (False, True):
+            with self.subTest(fullscreen=fullscreen):
+                message, reports, focus = self.open_while_away(
+                    [[{"id": "abcd", "fullscreen": fullscreen}]], [{"index": 4, "focused": False}], fullscreen)
+                self.assertEqual(message, "Windows viewer is ready on workspace 4.")
+                focus.assert_not_called()
+
+    def test_viewer_closed_while_the_user_is_away_is_not_restarted(self):
+        message, reports, focus = self.open_while_away(
+            [[{"id": "abcd", "fullscreen": False}], []], [{"index": 4, "focused": False}], status=137)
+        self.assertIn("closed", message)
+        focus.assert_not_called()
 
     def test_retries_are_limited_to_transient_errors(self):
         for status, attempts in ((-9, 2), (13, 2), (1, 1)):

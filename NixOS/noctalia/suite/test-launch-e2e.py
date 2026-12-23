@@ -20,6 +20,9 @@ real ones; "agy" and the drop-down terminal run until the test removes their fil
    suite's agentOpen flake check).
 3. Switch away while a terminal command and a launcher app are starting. Their
    windows belong beside the caller, without disturbing the new workspace.
+4. Switch away while Windows is starting (the real scripts/winapps-memory.py, with
+   stand-ins for the VM and its viewer).  It opens where it was launched, the view
+   and focus stay put, and it goes fullscreen once its workspace is visited.
 """
 
 import json
@@ -33,6 +36,7 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+WINAPPS = HERE.parents[1] / "scripts/winapps-memory.py"
 ROOT = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "noctalia-launch-e2e"
 UMBRIEL = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(shutil.which("umbriel") or "umbriel")
 FOOT = shutil.which("foot") or "foot"
@@ -245,6 +249,69 @@ def play_delayed_launch(d: Desktop) -> None:
               and any(w["active"] for w in by_app(now, "current")), describe(now))
 
 
+def play_windows(d: Desktop) -> None:
+    print("4. Windows (winapps-memory.py)")
+    home, tools, gate, said = ROOT / "home", ROOT / "winapps-bin", ROOT / "windows-gate", ROOT / "windows-said"
+    (home / ".config/winapps").mkdir(parents=True)
+    (home / ".config/winapps/memory.env").write_text(
+        "WINAPPS_RAM_SIZE=4G\nWINAPPS_CPU_CORES=1\nWINAPPS_DESKTOP_SCALE=100\nWINAPPS_FULLSCREEN=1\n")
+    tools.mkdir()
+    os.mkfifo(gate)
+    viewer = f"read -r go < {shlex.quote(str(gate))}; exec {shlex.quote(FOOT)} --app-id 'Microsoft Windows' sleep 120"
+    for name, body in (("winapps", viewer), ("podman", "echo exited")):
+        (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tools / name).chmod(0o755)
+
+    def launch() -> None:
+        said.unlink(missing_ok=True)
+        # The manager's window is the viewer's ancestor; neither passes on an activation token.
+        command = ["env", "-u", "XDG_ACTIVATION_TOKEN", "-u", "UMBRIEL_LAUNCH_TOKEN", "-u", "DESKTOP_STARTUP_ID",
+                   f"HOME={home}", f"PATH={tools}:{d.env['PATH']}", "XDG_CURRENT_DESKTOP=umbriel", "sh", "-c",
+                   shlex.join([sys.executable, str(WINAPPS), "windows"])
+                   + f" > {shlex.quote(str(said))} 2>&1; echo finished >> {shlex.quote(str(said))}; sleep 120"]
+        d.msg("spawn:" + shlex.join([FOOT, "--app-id", "io.github.winapps.Settings", *command]))
+
+    def windows(current: list) -> dict:
+        return next(iter(by_app(current, "Microsoft Windows")), {})
+
+    def finished() -> bool:
+        return said.exists() and "finished" in said.read_text()
+
+    def ready(current: list) -> bool:
+        w = windows(current)
+        return bool(w.get("fullscreen") and w["active"]) and finished() and "is ready" in said.read_text()
+
+    d.msg("workspace-switch:3")
+    origin = d.focused_workspace()
+    with gate.open("r+b", buffering=0) as release:
+        launch()
+        d.wait_for(lambda c: any(w["active"] for w in by_app(c, "io.github.winapps.Settings")))
+        d.msg("workspace-switch:4")
+        away = d.focused_workspace()
+        d.msg("spawn:" + shlex.join([FOOT, "--app-id", "working", "sleep", "120"]))
+        d.wait_for(lambda c: any(w["active"] for w in by_app(c, "working")))
+        release.write(b"go\n")
+        d.wait_for(windows)
+        time.sleep(1.5)  # the launcher looks for the viewer every half second
+        now = d.windows()
+        check("Windows opens on the workspace it was launched from", away != origin
+              and windows(now).get("workspace") == origin, describe(now))
+        check("the view and keyboard focus stay put", d.focused_workspace() == away
+              and any(w["active"] for w in by_app(now, "working")), f"now={d.focused_workspace()} {describe(now)}")
+        d.msg("workspace-switch:3")
+        now = d.wait_for(ready)
+        check("going to it shows it fullscreen", ready(now), describe(now))
+
+        for w in [windows(now), *by_app(now, "io.github.winapps.Settings")]:
+            if w:
+                d.msg(f"window-close:{w['id']}")
+        d.wait_for(lambda c: not windows(c) and not by_app(c, "io.github.winapps.Settings"))
+        launch()
+        release.write(b"go\n")
+        now = d.wait_for(ready)
+        check("staying there shows it fullscreen at once", d.focused_workspace() == origin and ready(now), describe(now))
+
+
 def main() -> int:
     shutil.rmtree(ROOT, ignore_errors=True)
     run = ROOT / "run"
@@ -276,6 +343,7 @@ def main() -> int:
         play_terminal(desktop, term_alive)
         play_agent(desktop, agent_alive)
         play_delayed_launch(desktop)
+        play_windows(desktop)
     finally:
         term_alive.unlink(missing_ok=True)
         agent_alive.unlink(missing_ok=True)
