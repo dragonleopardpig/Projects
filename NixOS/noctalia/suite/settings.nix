@@ -111,6 +111,10 @@ in
         input_path = lucioleTemplate;
         output_path = "$XDG_CONFIG_HOME/luciole/colors.toml";
       };
+      user.udiskie = {
+        input_path = "${./udiskie.css}";
+        output_path = "$XDG_CONFIG_HOME/udiskie/noctalia.css";
+      };
       user.kvantum = {
         input_path = kvantumTemplate;
         output_path = "$XDG_CONFIG_HOME/Kvantum/kvantum.kvconfig";

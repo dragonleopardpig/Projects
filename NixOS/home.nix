@@ -3631,6 +3631,10 @@ in
 
   services.udiskie = {
     enable = true;
+    # Keep udiskie's masked entry and keyfile handling in-process.
+    package = pkgs.udiskie.overrideAttrs (old: {
+      patches = (old.patches or [ ]) ++ [ ./patches/udiskie-noctalia.patch ];
+    });
     automount = true;
     notify = true;
     tray = "auto";

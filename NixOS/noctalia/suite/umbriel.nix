@@ -165,6 +165,8 @@ in {
     { match.app_id = "^(swappy|me[.]jtheoof[.]swappy)$"; default_pinned = true; default_focused = true; }
     { match.title = "^Save Screenshot As$"; default_pinned = true; default_focused = true; }
     { match.app_id = "^dev.noctalia.Noctalia$"; default_floating = true; default_floating_size_px = { width = 1020; height = 900; }; }
+    # The automounter's unlock dialog has no parent window to float it.
+    { match.app_id = "^udiskie$"; default_floating = true; default_maximize = false; }
     { match.app_id = "^kitty-dropterm$"; default_scratchpad = "terminal"; default_floating_size_px = { width = 1400; height = 800; }; }
     { match.app_id = "^(org.pulseaudio.pavucontrol|pavucontrol)$"; default_scratchpad = "volume"; default_floating_size_px = { width = 650; height = 850; }; }
     { match.app_id = "^notepad$"; default_scratchpad = "notepad"; default_floating_size_px = { width = 960; height = 950; }; }

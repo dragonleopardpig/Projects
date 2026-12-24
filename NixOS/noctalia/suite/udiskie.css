@@ -1,0 +1,53 @@
+/* Rendered by Noctalia. Keep the tray and the keyfile chooser on the GTK theme. */
+#udiskie-unlock {
+  font: 11pt Inter, sans-serif;
+  background: {{colors.surface.default.hex}};
+  color: {{colors.on_surface.default.hex}};
+}
+#udiskie-unlock label {
+  color: inherit;
+  text-shadow: none;
+}
+#udiskie-unlock #heading {
+  font-size: 15pt;
+  font-weight: 600;
+}
+#udiskie-unlock entry,
+#udiskie-unlock button,
+#udiskie-unlock check {
+  background: {{colors.surface_container.default.hex}};
+  color: {{colors.on_surface.default.hex}};
+  border: 1px solid {{colors.outline_variant.default.hex}};
+  box-shadow: none;
+  border-radius: 9px;
+}
+#udiskie-unlock entry {
+  padding: 7px 12px;
+  caret-color: {{colors.primary.default.hex}};
+}
+#udiskie-unlock entry:focus {
+  border-color: {{colors.primary.default.hex}};
+  box-shadow: inset 0 0 0 1px {{colors.primary.default.hex}};
+}
+#udiskie-unlock checkbutton {
+  color: {{colors.on_surface_variant.default.hex}};
+}
+#udiskie-unlock check {
+  border-radius: 5px;
+}
+#udiskie-unlock button {
+  padding: 6px 14px;
+  font-weight: 600;
+}
+#udiskie-unlock button.suggested-action,
+#udiskie-unlock check:checked,
+#udiskie-unlock entry selection {
+  background: {{colors.primary.default.hex}};
+  color: {{colors.on_primary.default.hex}};
+  border-color: transparent;
+}
+#udiskie-unlock button:hover {
+  background: {{colors.hover.default.hex}};
+  color: {{colors.on_hover.default.hex}};
+  border-color: {{colors.primary.default.hex}};
+}

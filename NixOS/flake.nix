@@ -772,6 +772,24 @@
           bash ${./tests/test-seed-localsend-tray.sh} ${./scripts/seed-localsend-tray.sh}
           touch $out
         '';
+      # Check the udiskie GTK dialog against the generated desktop configuration.
+      checks.x86_64-linux.udiskie-dialog = let
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        suite = inputs.noctalia-suite.packages.x86_64-linux;
+        udiskie = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.home-manager.users.thinky.services.udiskie.package;
+      in pkgs.runCommand "udiskie-dialog-checked" {
+        nativeBuildInputs = [
+          pkgs.gobject-introspection pkgs.xvfb-run suite.noctalia
+          (pkgs.python3.withPackages (ps: [ ps.pygobject3 ]))
+        ];
+        buildInputs = [ pkgs.gtk3 ];
+      } ''
+        export HOME="$TMPDIR" XDG_CONFIG_HOME="$TMPDIR/config" GSETTINGS_BACKEND=memory
+        export PYTHONPATH=${udiskie}/${pkgs.python3.sitePackages}
+        xvfb-run -a python3 ${./tests/test-udiskie-dialog.py} ${suite.suiteConfig}
+        touch $out
+      '';
+
       # Subtitles on/off button, right-click tick and key v in mpv and Luciole's player (scripts/mpv-subtitles.lua), with the settings home.nix writes.
       checks.x86_64-linux.mpv-subtitles = let
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
