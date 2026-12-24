@@ -44,6 +44,8 @@
           # center, caffeine, notifications, session).
           ./suite/bar-widget-tooltips.patch
           ./suite/theme-aware-color-spec.patch
+          # Keep both requested destinations when exporting from the screenshot editor.
+          ./suite/screenshot-keep-both.patch
           # Pin / Unpin for every bar widget: `actions.right = "widget-menu"` opens a native
           # menu (the widget's own right-click action, then Unpin from bar); an unpinned widget
           # (`[widget.<name>] enabled = false`) sits in the tray's down-arrow drawer, where a

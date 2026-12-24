@@ -73,9 +73,13 @@ Umbriel uses the dwindle layout by default.
 | F8 | Switch the focused external monitor to DDC input 0x0f |
 | Super+F7 | Restore Sioyek keyboard lighting |
 
-Plain captures copy to the clipboard. Choose **Region + annotate** in the menu
-to open Noctalia's editor. Press **Ctrl+S** in the editor to save a PNG with an
-automatic filename in `~/Pictures/Screenshots`.
+Every **Print** menu capture copies a PNG to the clipboard and saves the same
+image in `~/Pictures/Screenshots`. For **Region + annotate** and **Freeze screen
++ annotate**, finish editing with **Copy** (Ctrl+C), **Save** (Ctrl+S), or
+**Done** where available. Each exports the edited image to both destinations.
+Canceling the editor discards the capture.
+
+**Shift+Print**, **Ctrl+Print**, and **Alt+Print** still copy to the clipboard.
 Numbered captures save directly to `Pictures/Screenshots/<series>/` with filenames
 `<series>-01.png`, `<series>-02.png`, and so on. The first capture creates a
 timestamped series folder.

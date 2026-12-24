@@ -194,6 +194,8 @@ in
       panel_open_near_click = true;
     };
     "alexander/screen-toolkit".hide-when-unused = false;
+    # All Print menu actions share these flags. Direct shortcuts keep their defaults.
+    "crian/screenshot-menu".extra_flags = "--save-to-file --copy-to-clipboard";
     "community/kitty-control" = {
       bar_logo = "${barLogos.kitty}";
       panel_placement = "attached";

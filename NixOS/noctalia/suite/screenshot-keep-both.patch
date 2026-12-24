@@ -1,0 +1,50 @@
+--- a/src/capture/screenshot_service.cpp
++++ b/src/capture/screenshot_service.cpp
+@@ -1311,10 +1311,12 @@
+         if (action != capture::ConfirmAction::None && options.skipAnnotateOnCopySave) {
+           options.annotate = false;
+         }
+-        if (action == capture::ConfirmAction::ForceClipboard) {
++        // A dual-output capture keeps both destinations even on Ctrl+C or Ctrl+S.
++        const bool both = options.copyToClipboard && options.saveToFile;
++        if (!both && action == capture::ConfirmAction::ForceClipboard) {
+           options.copyToClipboard = true;
+           options.saveToFile = false;
+-        } else if (action == capture::ConfirmAction::ForceSave) {
++        } else if (!both && action == capture::ConfirmAction::ForceSave) {
+           options.copyToClipboard = false;
+           options.saveToFile = true;
+         }
+@@ -1637,8 +1639,11 @@
+     }
+
+     OutputOptions options = m_pendingDelivery.has_value() ? m_pendingDelivery->options : m_regionOutputOptions;
+-    options.copyToClipboard = action == capture::AnnotationExport::Copy;
+-    options.saveToFile = action == capture::AnnotationExport::Save;
++    // Export the composed image once. A single-output caller can still
++    // explicitly choose a different destination with the editor buttons.
++    const bool both = options.copyToClipboard && options.saveToFile;
++    options.copyToClipboard = both || action == capture::AnnotationExport::Copy;
++    options.saveToFile = both || action == capture::AnnotationExport::Save;
+     options.pipeToCommand = false;
+     options.annotate = false;
+     applyEditorBackdrop(options);
+@@ -2249,7 +2254,17 @@
+       kLog.warn("screenshot encode failed: {}", encodeError);
+       failureMessage = encodeError.empty() ? "Failed to encode screenshot" : encodeError;
+     } else {
+-      std::ofstream out(*destPath, std::ios::binary | std::ios::trunc);
++      // The default timestamp has one-second precision. Keep rapid captures
++      // distinct, including exports from an editor opened earlier.
++      const auto mode = std::ios::binary | (options.copyToClipboard ? std::ios::noreplace : std::ios::trunc);
++      std::ofstream out(*destPath, mode);
++      if (options.copyToClipboard && !out && errno == EEXIST) {
++        const auto original = *destPath;
++        for (unsigned i = 2; !out && errno == EEXIST; ++i) {
++          *destPath = original.parent_path() / (original.stem().string() + "-" + std::to_string(i) + original.extension().string());
++          out.open(*destPath, mode);
++        }
++      }
+       out.write(reinterpret_cast<const char*>(fileBytes.data()), static_cast<std::streamsize>(fileBytes.size()));
+       if (!out) {
+         kLog.warn("screenshot write failed: {}", destPath->string());
