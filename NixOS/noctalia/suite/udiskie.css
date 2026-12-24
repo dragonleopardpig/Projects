@@ -13,8 +13,7 @@
   font-weight: 600;
 }
 #udiskie-unlock entry,
-#udiskie-unlock button,
-#udiskie-unlock check {
+#udiskie-unlock button {
   background: {{colors.surface_container.default.hex}};
   color: {{colors.on_surface.default.hex}};
   border: 1px solid {{colors.outline_variant.default.hex}};
@@ -32,15 +31,26 @@
 #udiskie-unlock checkbutton {
   color: {{colors.on_surface_variant.default.hex}};
 }
-#udiskie-unlock check {
-  border-radius: 5px;
+/* Orchis pads each indicator by 8px and offsets it with negative margins.
+   Keep the theme's icon inside its row and reserve space for the label. */
+#udiskie-unlock checkbutton check {
+  min-height: 20px;
+  min-width: 20px;
+  margin: 0;
+  padding: 0;
+  color: {{colors.on_surface_variant.default.hex}};
+}
+#udiskie-unlock checkbutton check:checked {
+  color: {{colors.primary.default.hex}};
+}
+#udiskie-unlock checkbutton label {
+  margin: 0 8px;
 }
 #udiskie-unlock button {
   padding: 6px 14px;
   font-weight: 600;
 }
 #udiskie-unlock button.suggested-action,
-#udiskie-unlock check:checked,
 #udiskie-unlock entry selection {
   background: {{colors.primary.default.hex}};
   color: {{colors.on_primary.default.hex}};

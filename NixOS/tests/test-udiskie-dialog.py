@@ -31,12 +31,23 @@ for mode in (None, "light", "dark"):
                         "--default-mode", mode, "-r", f"{template['input_path']}:{css}"], check=True)
         assert "{{" not in css.read_text()
         Gtk.CssProvider().load_from_path(str(css))
-    prompt = get_password_gui(device, dict(allow_keyfile=True, allow_cache=False, cache_hint=False))
+    prompt = get_password_gui(device, dict(allow_keyfile=True, allow_cache=bool(mode), cache_hint=False))
     dialog = prompt.send(None)  # stop at the await for the user's response
-    assert not dialog.entry.get_visibility() and not dialog.use_cache.get_visible()
+    assert not dialog.entry.get_visibility() and not dialog.use_cache.get_active()
+    assert dialog.use_cache.get_visible() == bool(mode)
     assert dialog.entry.get_activates_default()
     assert dialog.window.get_default_widget() == dialog.window.get_widget_for_response(Gtk.ResponseType.OK)
     if mode:
+        # Orchis normally draws outside the space GTK gives its indicators.
+        # Exercise both rows with the same theme used by the desktop.
+        toggles = [child for child in dialog.entry.get_parent().get_children()
+                   if isinstance(child, Gtk.CheckButton) and child.get_visible()]
+        assert len(toggles) == 2
+        for toggle in toggles:
+            label = toggle.get_child()
+            height = toggle.get_preferred_height().natural_height
+            gap = label.get_style_context().get_margin(Gtk.StateFlags.NORMAL).left
+            assert height <= 26 and gap >= 8, (mode, toggle.get_label(), height, gap)
         context = dialog.window.get_style_context()
         color = context.get_color(Gtk.StateFlags.NORMAL)
         rgb = "#" + "".join(f"{round(channel * 255):02X}" for channel in (color.red, color.green, color.blue))
@@ -51,4 +62,4 @@ for mode in (None, "light", "dark"):
             assert done.value is None
     else:
         raise AssertionError("dialog failed to finish")
-print("udiskie floating rule, first login, light and dark, masked entry, cancel and submit passed")
+print("udiskie floating rule, first login, light and dark, checkbox spacing, masked entry, cancel and submit passed")

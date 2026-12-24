@@ -776,7 +776,8 @@
       checks.x86_64-linux.udiskie-dialog = let
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
         suite = inputs.noctalia-suite.packages.x86_64-linux;
-        udiskie = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.home-manager.users.thinky.services.udiskie.package;
+        home = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.home-manager.users.thinky;
+        udiskie = home.services.udiskie.package;
       in pkgs.runCommand "udiskie-dialog-checked" {
         nativeBuildInputs = [
           pkgs.gobject-introspection pkgs.xvfb-run suite.noctalia
@@ -785,6 +786,9 @@
         buildInputs = [ pkgs.gtk3 ];
       } ''
         export HOME="$TMPDIR" XDG_CONFIG_HOME="$TMPDIR/config" GSETTINGS_BACKEND=memory
+        export GTK_THEME="${home.gtk.theme.name}"
+        export XDG_DATA_DIRS="${home.gtk.theme.package}/share:$XDG_DATA_DIRS"
+        export GDK_PIXBUF_MODULE_FILE="${pkgs.librsvg}/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
         export PYTHONPATH=${udiskie}/${pkgs.python3.sitePackages}
         xvfb-run -a python3 ${./tests/test-udiskie-dialog.py} ${suite.suiteConfig}
         touch $out
