@@ -201,6 +201,17 @@ The desktop sub-flake has its own: `nix flake check path:./noctalia --accept-fla
 
 **One host only**: Edit files in `hosts/M90aPro/`, `hosts/X299-SSD/`, etc.
 
+### Claude Code Settings (per machine)
+
+`~/.claude/settings.json` is not managed by Nix. Set up each host once, after a rebuild:
+
+```bash
+claude plugin install pyright-lsp@anthropic-plugin-directory
+f=~/.claude/settings.json; jq '.model="opusplan" | .env.CLAUDE_CODE_SUBAGENT_MODEL="sonnet" | .hooks.PreToolUse=[{matcher:"Bash",hooks:[{type:"command",command:"python3 $HOME/Projects/NixOS/scripts/claude-test-output-hook.py",timeout:10}]}]' $f > $f.new && cat $f.new > $f && rm $f.new
+```
+
+This replaces any `PreToolUse` hooks already there. The hook shortens long pytest output; full logs stay in `~/.cache/claude-test-logs` for 7 days.
+
 ### Initial Setup on a New Machine
 
 For PortableSSD see [hosts/PortableSSD/INSTALL.md](hosts/PortableSSD/INSTALL.md).

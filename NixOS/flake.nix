@@ -804,6 +804,12 @@
         python3 ${./tests/test-mpv-subtitles.py} ${config}
         touch $out
       '';
+      # Claude Code hook that keeps long pytest output out of the conversation.
+      checks.x86_64-linux.claude-test-output-hook = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
+        pkgs.runCommand "claude-test-output-hook-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          HOOK_SCRIPT=${./scripts/claude-test-output-hook.py} python3 ${./tests/test-claude-test-output-hook.py}
+          touch $out
+        '';
       # Google Drive tray: live rclone progress (scripts/gdrive-sync.py) with a real throttled rclone job.
       checks.x86_64-linux.gdrive-progress = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "gdrive-progress-checked" { nativeBuildInputs = [ pkgs.python3 pkgs.rclone ]; } ''

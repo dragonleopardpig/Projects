@@ -25,3 +25,6 @@
 - **Read summaries, not logs**: For gate and test results read the totals, the `.fail` file and the failing lines (`tail`, `grep`), never whole logs.
 - **One main session**: Run one main session at a time unless the user asks for parallel work. Start subagents only when they keep bulk reading out of the main session; they run on Sonnet (`CLAUDE_CODE_SUBAGENT_MODEL`).
 - **Opus for thinking, Sonnet for doing**: The default model is `opusplan`: Opus in plan mode, Sonnet otherwise. Plan design, physics and hard bugs in plan mode; do routine fixes, tests, guides and docs outside it.
+- **Search by structure**: To find code by shape (calls, definitions, classes), use `ast-grep run -p '<pattern>' -l python <dir>`; use `rg` for plain text. Read only the lines needed, not whole files.
+- **Long pytest output**: A Claude Code hook (`NixOS/scripts/claude-test-output-hook.py`) prints only the failures and totals, and the path of the full log. Read parts of that log rather than running the tests again. `CLAUDE_FULL_TEST_OUTPUT=1` in front of a command turns it off.
+- **Short memory index**: Keep each line in the memory index `MEMORY.md` under about 150 characters; hashes, gate and CI numbers go in the linked note.

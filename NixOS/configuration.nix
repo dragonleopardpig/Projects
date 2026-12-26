@@ -1204,6 +1204,8 @@ in
     claude-desktop             # Anthropic Claude desktop application
     claude-monitor             # Claude usage monitoring tool
     codex                      # OpenAI Codex CLI
+    ast-grep                   # Search code by its structure (an agent reads fewer whole files)
+    pyright                    # Python language server for Claude Code's pyright-lsp plugin
     # gemini-cli
 
     # ── Containers & Compatibility ──
