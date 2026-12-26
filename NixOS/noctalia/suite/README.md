@@ -46,7 +46,7 @@ Unpinning saves `widget.<icon>.enabled = false` in the GUI settings (`~/.local/s
 
 ## Switch User, greeter wallpapers and other controls
 
-**Switch User**, above Logout in the session menu, locks this session and changes to a free login screen. It switches only once the screen is actually locked, and otherwise shows a notification. If every login screen is taken it goes to another session in use. Logging in again as a user who already has a running desktop returns to that desktop. The `switchUser` check covers this.
+**Switch User**, above Logout in the session menu, locks this session and changes to a free login screen. It switches only once the screen is actually locked, and otherwise shows a notification. Signing in through greetd as a user who already has a desktop returns to that desktop and unlocks it without a second password prompt. Switching directly to a locked desktop still requires unlocking it, including when every login screen is taken. The `switchUser` check covers this.
 
 The greeter wallpaper cycles once per boot through the bundled images, plus any placed in `~/Pictures/Greeter`. `noctalia-greeter-wallpaper status`, `next`, `sync` and `set <name|index>` inspect or change it.
 

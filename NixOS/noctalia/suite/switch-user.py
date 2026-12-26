@@ -10,7 +10,9 @@ several VTs (VT1 plus the extra instances in nixos-module.nix).
           taken it moves on to the next one in use (that session is locked).
   guard   (noctalia-suite-session, before Umbriel starts) when the same user
           already has a desktop on another VT, changes to it and exits, so a
-          user never gets a second Umbriel on the one user manager.
+          user never gets a second Umbriel on the one user manager. A local
+          greetd login has already authenticated the user, so it also unlocks
+          that desktop once it is in the foreground.
 
 Usage: switch-user.py [--vts 1,2,3] switch|guard
 """
@@ -23,7 +25,7 @@ import time
 
 SEAT = "seat0"
 LIVE = {"active", "online"}
-PROPS = ["Id", "Name", "User", "Seat", "VTNr", "Class", "Type", "State", "Remote", "LockedHint"]
+PROPS = ["Id", "Name", "User", "Seat", "VTNr", "Class", "Type", "State", "Remote", "LockedHint", "Service"]
 
 
 def run(cmd):
@@ -42,6 +44,14 @@ def parse_props(text):
     return props
 
 
+def show_session(runner, sid, props=PROPS):
+    cmd = ["loginctl", "show-session", sid]
+    for prop in props:
+        cmd += ["-p", prop]
+    result = runner(cmd)
+    return parse_props(result.stdout) if result.returncode == 0 else {}
+
+
 def sessions(runner):
     listing = runner(["loginctl", "list-sessions", "--no-legend"])
     found = []
@@ -49,10 +59,7 @@ def sessions(runner):
         fields = line.split()
         if not fields:
             continue
-        cmd = ["loginctl", "show-session", fields[0]]
-        for prop in PROPS:
-            cmd += ["-p", prop]
-        props = parse_props(runner(cmd).stdout)
+        props = show_session(runner, fields[0])
         if props.get("Id"):
             found.append(props)
     return found
@@ -103,7 +110,7 @@ def lock(runner, session, wait=5.0, sleep=time.sleep):
         runner(["loginctl", "lock-session", session["Id"]])
     steps = int(wait / 0.1)
     for _ in range(steps):
-        state = parse_props(runner(["loginctl", "show-session", session["Id"], "-p", "LockedHint"]).stdout)
+        state = show_session(runner, session["Id"], ["LockedHint"])
         if state.get("LockedHint") == "yes":
             # The lock surface is mapped when the hint flips; let it draw one frame.
             sleep(0.2)
@@ -143,18 +150,46 @@ def do_switch(vts, runner=run, read_active=None, sleep=time.sleep):
     return 0
 
 
-def do_guard(runner=run, env=None):
-    """Return 0 to start the desktop, 3 when the user's other desktop was activated."""
+def unlock_on_return(runner, sid, sleep):
+    # VT activation is asynchronous. Never unlock a desktop left in the background.
+    for _ in range(40):
+        state = show_session(runner, sid, ["State", "LockedHint"])
+        if state.get("LockedHint") != "yes":
+            return
+        if state.get("State") == "active":
+            result = runner(["loginctl", "unlock-session", sid, "--no-ask-password"])
+            if result.returncode != 0:
+                print(f"Could not unlock session {sid}: {result.stderr.strip()}", file=sys.stderr)
+            return
+        if state.get("State") != "online":
+            return
+        sleep(0.05)
+
+
+def do_guard(runner=run, env=None, sleep=time.sleep):
+    """Return 0 to start the desktop, 3 if this user already has a desktop."""
     env = os.environ if env is None else env
     own_id = env.get("XDG_SESSION_ID", "")
     user = env.get("USER") or env.get("LOGNAME") or ""
+    uid = str(os.getuid())
     others = [s for s in sessions(runner)
-              if is_desktop(s) and s.get("Name") == user and s.get("Id") != own_id
+              if is_desktop(s) and s.get("Name") == user and s.get("User") == uid and s.get("Id") != own_id
               and s.get("Type") in ("wayland", "x11")]
     if not others:
         return 0
     other = others[0]
-    runner(["loginctl", "activate", other["Id"]])
+    # Only the session started by greetd after PAM login may skip the second
+    # prompt. Ask logind about this process, independent of its environment.
+    caller = show_session(runner, "self")
+    authenticated = (is_desktop(caller) and caller.get("Id") == own_id
+                     and caller.get("User") == uid and caller.get("Service") == "greetd"
+                     and caller.get("State") == "active" and caller.get("Remote") == "no"
+                     and caller.get("LockedHint") == "no" and vt_number(caller) != vt_number(other))
+    result = runner(["loginctl", "activate", other["Id"]])
+    if result.returncode != 0:
+        print(f"Could not activate session {other['Id']}: {result.stderr.strip()}", file=sys.stderr)
+    elif authenticated and other.get("LockedHint") == "yes":
+        unlock_on_return(runner, other["Id"], sleep)
     return 3
 
 

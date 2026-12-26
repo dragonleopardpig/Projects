@@ -2,6 +2,7 @@
 """Unit tests for switch-user.py (Switch User above Logout, and the one-desktop-per-user guard)."""
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,8 +15,8 @@ spec.loader.exec_module(su)
 
 
 def session(sid, name, vt, cls="user", state="active", seat="seat0", kind="wayland", remote="no", locked="no"):
-    return {"Id": sid, "Name": name, "User": "1000", "Seat": seat, "VTNr": str(vt), "Class": cls,
-            "Type": kind, "State": state, "Remote": remote, "LockedHint": locked}
+    return {"Id": sid, "Name": name, "User": str(os.getuid()), "Seat": seat, "VTNr": str(vt), "Class": cls,
+            "Type": kind, "State": state, "Remote": remote, "LockedHint": locked, "Service": "greetd"}
 
 
 class FakeSystem:
@@ -26,6 +27,10 @@ class FakeSystem:
         self.lock_ok = lock_ok
         self.lock_sets_hint = lock_sets_hint
         self.switch_ok = switch_ok
+        self.caller = None
+        self.activate_ok = True
+        self.activate_now = True
+        self.unlock_ok = True
         self.calls = []
 
     def done(self, out="", rc=0):
@@ -36,7 +41,10 @@ class FakeSystem:
         if cmd[:2] == ["loginctl", "list-sessions"]:
             return self.done("".join(f"{sid} 1000 x seat0 1 user tty1 no -\n" for sid in self.sessions))
         if cmd[:2] == ["loginctl", "show-session"]:
-            props = self.sessions[cmd[2]]
+            sid = self.caller if cmd[2] == "self" else cmd[2]
+            if sid not in self.sessions:
+                return self.done(rc=1)
+            props = self.sessions[sid]
             wanted = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-p"]
             return self.done("".join(f"{k}={props[k]}\n" for k in wanted))
         if cmd[:4] == ["noctalia", "msg", "session", "lock"]:
@@ -49,6 +57,15 @@ class FakeSystem:
             self.sessions[cmd[2]]["LockedHint"] = "yes"
             return self.done()
         if cmd[:2] == ["loginctl", "activate"]:
+            if not self.activate_ok:
+                return self.done(rc=1)
+            if self.activate_now:
+                self.sessions[cmd[2]]["State"] = "active"
+            return self.done()
+        if cmd[:2] == ["loginctl", "unlock-session"]:
+            if not self.unlock_ok:
+                return self.done(rc=1)
+            self.sessions[cmd[2]]["LockedHint"] = "no"
             return self.done()
         if cmd[0] == "busctl":
             return self.done(rc=0 if self.switch_ok else 1)
@@ -58,6 +75,9 @@ class FakeSystem:
 
     def switched_to(self):
         return [int(c[-1]) for c in self.calls if c[0] == "busctl"]
+
+    def unlocks(self):
+        return [c[2] for c in self.calls if c[:2] == ["loginctl", "unlock-session"]]
 
     def notes(self):
         return [c[-1] for c in self.calls if c[0] == "notify-send"]
@@ -105,9 +125,10 @@ class SwitchTests(unittest.TestCase):
         self.assertEqual(fake.switched_to(), [2])
 
     def test_every_screen_taken_goes_to_the_next_session(self):
-        fake = FakeSystem([session("7", "thinky", 1), session("8", "chx", 2), session("9", "guest", 3)])
+        fake = FakeSystem([session("7", "thinky", 1), session("8", "chx", 2), session("9", "guest", 3, locked="yes")])
         su.do_switch([1, 2, 3], fake, tty(2), no_sleep)
         self.assertEqual(fake.switched_to(), [3])
+        self.assertEqual(fake.unlocks(), [])
         self.assertTrue(any("in use" in n for n in fake.notes()))
         fake = FakeSystem([session("7", "thinky", 1), session("8", "chx", 2), session("9", "guest", 3)])
         su.do_switch([1, 2, 3], fake, tty(3), no_sleep)
@@ -147,11 +168,78 @@ class SwitchTests(unittest.TestCase):
 
 
 class GuardTests(unittest.TestCase):
+    env = {"XDG_SESSION_ID": "12", "USER": "thinky"}
+
+    def returning_login(self):
+        fake = FakeSystem([session("6", "chx", 3, state="online", locked="yes"),
+                           session("7", "thinky", 1, state="online", locked="yes"),
+                           session("12", "thinky", 2)])
+        fake.caller = "12"
+        return fake
+
+    def test_greetd_login_unlocks_only_own_desktop_after_activation(self):
+        fake = self.returning_login()
+        fake.activate_now = False
+
+        def finish_activation(_):
+            self.assertEqual(fake.unlocks(), [])
+            fake.sessions["7"]["State"] = "active"
+
+        self.assertEqual(su.do_guard(fake, self.env, finish_activation), 3)
+        self.assertIn(["loginctl", "activate", "7"], fake.calls)
+        self.assertEqual(fake.unlocks(), ["7"])
+        self.assertIn(["loginctl", "unlock-session", "7", "--no-ask-password"], fake.calls)
+        self.assertEqual(fake.sessions["7"]["LockedHint"], "no")
+        self.assertEqual(fake.sessions["6"]["LockedHint"], "yes")
+
+    def test_no_unlock_without_an_active_local_greetd_user_session(self):
+        for changes in ({"Service": "login"}, {"Class": "greeter"}, {"Remote": "yes"},
+                        {"State": "online"}, {"Seat": "seat1"}, {"VTNr": "1"},
+                        {"LockedHint": "yes"}, {"User": str(os.getuid() + 1)}):
+            with self.subTest(changes=changes):
+                fake = self.returning_login()
+                fake.sessions["12"].update(changes)
+                self.assertEqual(su.do_guard(fake, self.env, no_sleep), 3)
+                self.assertEqual(fake.unlocks(), [])
+
+    def test_environment_alone_cannot_authorize_unlock(self):
+        for caller in (None, "6", "7"):
+            with self.subTest(caller=caller):
+                fake = self.returning_login()
+                fake.caller = caller
+                self.assertEqual(su.do_guard(fake, self.env, no_sleep), 3)
+                self.assertEqual(fake.unlocks(), [])
+
+    def test_matching_name_cannot_redirect_to_another_uid(self):
+        fake = self.returning_login()
+        fake.sessions["7"]["User"] = str(os.getuid() + 1)
+        self.assertEqual(su.do_guard(fake, self.env), 0)
+        self.assertFalse(any(c[:2] == ["loginctl", "activate"] for c in fake.calls))
+        self.assertEqual(fake.unlocks(), [])
+
+    def test_no_unlock_if_activation_fails_or_stays_in_background(self):
+        for success in (False, True):
+            with self.subTest(success=success):
+                fake = self.returning_login()
+                fake.activate_ok = success
+                fake.activate_now = False
+                self.assertEqual(su.do_guard(fake, self.env, no_sleep), 3)
+                self.assertEqual(fake.unlocks(), [])
+
+    def test_failed_unlock_leaves_locker_in_place_without_a_second_desktop(self):
+        fake = self.returning_login()
+        fake.unlock_ok = False
+        self.assertEqual(su.do_guard(fake, self.env, no_sleep), 3)
+        self.assertEqual(fake.unlocks(), ["7"])
+        self.assertEqual(fake.sessions["7"]["LockedHint"], "yes")
+
     def test_second_login_of_a_user_goes_to_the_running_desktop(self):
-        fake = FakeSystem([session("7", "thinky", 1), session("12", "thinky", 2)])
-        rc = su.do_guard(fake, {"XDG_SESSION_ID": "12", "USER": "thinky"})
+        fake = self.returning_login()
+        fake.sessions["7"]["LockedHint"] = "no"
+        rc = su.do_guard(fake, self.env)
         self.assertEqual(rc, 3)
         self.assertIn(["loginctl", "activate", "7"], fake.calls)
+        self.assertEqual(fake.unlocks(), [])
 
     def test_first_login_starts_the_desktop(self):
         fake = FakeSystem([session("7", "thinky", 1), session("12", "guest", 2)])
