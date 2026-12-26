@@ -1,0 +1,7 @@
+{
+  "typeCheckingMode": "off",
+  "reportMissingImports": false,
+  "reportMissingModuleSource": false,
+  "include": ["NixOS", "trident-optics/src", "trident-optics/tests", "trident-optics/tools", "Kraken-Optical-Simulator", "trident-videos", "laser"],
+  "exclude": ["**/node_modules", "**/__pycache__", "**/.*", "**/attachment"]
+}
