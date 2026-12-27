@@ -4,6 +4,7 @@
 { config, lib, pkgs, ... }:
 {
   imports = [
+    ./modules/launcher-home.nix
     ./modules/scramble-sync-home.nix
     ./modules/gdrive-sync-home.nix
     ./modules/protondrive-sync-home.nix
@@ -198,15 +199,6 @@
     };
   };
 
-  xdg.desktopEntries.filelu-update = {
-    name = "Update FileLuSync";
-    exec = "/home/thinky/.local/bin/filelu-update --download";
-    icon = "filelusync";
-    comment = "Check and install latest FileLuSync update";
-    categories = [ "Utility" "Network" ];
-    terminal = false;
-  };
-
   xdg.desktopEntries.filelusync = {
     name = "FileLuSync";
     exec = "/home/thinky/.local/bin/filelusync";
@@ -214,6 +206,10 @@
     comment = "FileLu Cloud Storage & Sync Client";
     categories = [ "Utility" "Network" ];
     terminal = false;
+    actions.Update = {
+      name = "Update FileLuSync";
+      exec = "${config.home.homeDirectory}/.local/bin/filelu-update --download";
+    };
   };
 
   # MEGAcmd runner: extracted from deb and run natively with FUSE support via nix-ld

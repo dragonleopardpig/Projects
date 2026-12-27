@@ -549,6 +549,9 @@ in
   # Its tray icon is white only, invisible on a light bar: use the teal logo.
   programs.localsend.package = pkgs.callPackage ./packages/localsend-visible-tray.nix { };
 
+  # NixOS indexes the per-user profile again after Home Manager builds it.
+  environment.extraSetup = lib.mkAfter (builtins.readFile ./scripts/launcher-mime-priority.sh);
+
   # Keep these as system defaults so applications can save user choices in
   # ~/.config/mimeapps.list. Home Manager's link there was read-only.
   xdg.mime = {

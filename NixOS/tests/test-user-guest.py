@@ -136,7 +136,7 @@ for host, f in sorted(facts["hosts"].items()):
         # None of thinky's accounts or work setup.
         for s in ["filelu-update", "filelu-mount", "mega-cmd"]:
             hcheck(s not in hm["services"], f"guest has thinky's service {s}")
-        for e in ["trident", "kraken", "filelu-update", "filelusync"]:
+        for e in ["trident", "kraken", "filelu-update", "filelusync", "gdrive-settings", "protondrive-settings"]:
             hcheck(e not in hm["desktopEntries"], f"guest has thinky's launcher {e}")
         for p in [".emacs.d/init.el", ".local/bin/mega-runner"]:
             hcheck(p not in hm["files"], f"guest has thinky's {p}")

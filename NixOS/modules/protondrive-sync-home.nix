@@ -202,23 +202,19 @@ in
     force = true;
   };
 
-  # Desktop Application Launchers
-  xdg.desktopEntries.protondrive-tray = {
-    name = "Proton Drive";
-    comment = "Start Proton Drive sync and tray indicator";
-    exec = "${protondriveControl}/bin/protondrive-control tray";
-    icon = "protondrive";
-    terminal = false;
-    categories = [ "Utility" "Network" "FileTools" ];
-  };
-
+  # Match the settings window's app ID. Starting sync stays opt-in.
   xdg.desktopEntries.protondrive-settings = {
-    name = "Proton Drive Settings";
+    name = "Proton Drive";
     comment = "Configure Proton Drive sync folders and cloud mount";
     exec = "${protondriveControl}/bin/protondrive-control settings";
     icon = "protondrive";
     terminal = false;
-    categories = [ "Utility" "Settings" "FileTools" ];
+    categories = [ "Utility" "Network" "FileTools" ];
+    settings.Keywords = "settings;sync;tray;";
+    actions.StartTray = {
+      name = "Start sync in tray";
+      exec = "${pkgs.systemd}/bin/systemctl --user start protondrive-tray.service";
+    };
   };
 
   # GTK Sidebar Bookmarks

@@ -53,9 +53,18 @@ check(not [s for s in hm_chx["services"] if s.startswith(personal_prefixes)],
       f"chx has cloud-sync services {[s for s in hm_chx['services'] if s.startswith(personal_prefixes)]}")
 check(any(s.startswith(personal_prefixes) for s in hm_thinky["services"]), "thinky lost cloud sync")
 check("filelu-update" not in hm_chx["paths"], "chx has the FileLu path unit")
-for e in ["trident", "kraken", "filelu-update", "filelusync"]:
+for e in ["trident", "kraken", "filelusync", "gdrive-settings", "protondrive-settings"]:
     check(e in hm_thinky["desktopEntries"], f"thinky lost the launcher {e}")
     check(e not in hm_chx["desktopEntries"], f"chx has thinky's launcher {e}")
+for app, action, command, old in [
+    ("filelusync", "Update", "/filelu-update --download", "filelu-update"),
+    ("gdrive-settings", "StartTray", "start gdrive-tray.service", "gdrive-tray"),
+    ("protondrive-settings", "StartTray", "start protondrive-tray.service", "protondrive-tray"),
+]:
+    check(hm_thinky["desktopEntries"].get(app, {}).get(action, "").endswith(command),
+          f"{app} lost its {action} action")
+    for user in [hm_thinky, hm_chx]:
+        check(old not in user["desktopEntries"], f"{user['username']} has the old {old} launcher")
 for f in [".emacs.d/init.el", ".emacs.d/early-init.el", ".local/bin/emacs-bootstrap", ".local/bin/mega-runner"]:
     check(f in hm_thinky["files"], f"thinky lost {f}")
     check(f not in hm_chx["files"], f"chx has thinky's {f}")

@@ -140,11 +140,15 @@ CRUCIAL-SSD also accepts `ssh -p 2222 -i ~/.ssh/chx-crucial-ssd chx@crucial-ssd`
 - `brightness-ctl`: Unified brightness (internal backlight, ddcci or ddcutil)
 - `wallpaper-of-the-day`: Downloads one safe-for-work landscape wallpaper from Wallhaven per day
 
-**Desktop entries**: Sioyek PDF viewer, DVI Viewer (`dvi-view`: dvipdfmx, then Sioyek)
+### Application launcher
+
+Press **Super+Space** to open Noctalia's launcher. In thinky's profile, right-click **LibreOffice** for Writer, Calc, Impress, Draw, Base and Math, **Emacs** for its client, and **FileLuSync** for manual updates. Open DVI files directly from the file manager to view them in Sioyek.
+
+**Webcam** opens guvcview. Right-click it for the Qt V4L2 capture and test utilities. Capture uses the on-demand X server because qvidcap fails to initialize OpenGL on native Wayland. The test utility runs on Wayland. The launcher overrides live in `modules/launcher-home.nix`.
 
 ### Cloud Sync
 
-Google Drive and Proton Drive are managed from their tray icons or with `gdrive-control` / `protondrive-control` (`add`, `remove`, `status`, `sync-all`, `mount`, `unmount`, `settings`, ...). Drive mounts appear at `~/Google Drive`, `~/Proton Drive` and `~/MEGA`. These tools are part of thinky's own profile (`home-personal.nix`).
+Click **Google Drive** or **Proton Drive** to configure folders and mounts. Right-click the same icon and choose **Start sync in tray** to start its background service. The commands `gdrive-control` and `protondrive-control` also support `add`, `remove`, `status`, `sync-all`, `mount`, `unmount` and `settings`. Drive mounts appear at `~/Google Drive`, `~/Proton Drive` and `~/MEGA`. These tools are part of thinky's own profile (`home-personal.nix`).
 
 The sync tools are written to avoid losing or restoring files by surprise:
 

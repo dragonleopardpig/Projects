@@ -133,23 +133,19 @@ in
     force = true;
   };
 
-  # Desktop Application Launchers
-  xdg.desktopEntries.gdrive-tray = {
-    name = "Google Drive";
-    comment = "Start Google Drive sync and tray indicator";
-    exec = "${gdriveControl}/bin/gdrive-control tray";
-    icon = "gdrive";
-    terminal = false;
-    categories = [ "Utility" "Network" "FileTools" ];
-  };
-
+  # Match the settings window's app ID. Starting sync stays opt-in.
   xdg.desktopEntries.gdrive-settings = {
-    name = "Google Drive Settings";
+    name = "Google Drive";
     comment = "Configure Google Drive sync folders and cloud mount";
     exec = "${gdriveControl}/bin/gdrive-control settings";
     icon = "gdrive";
     terminal = false;
-    categories = [ "Utility" "Settings" "FileTools" ];
+    categories = [ "Utility" "Network" "FileTools" ];
+    settings.Keywords = "settings;sync;tray;";
+    actions.StartTray = {
+      name = "Start sync in tray";
+      exec = "${pkgs.systemd}/bin/systemctl --user start gdrive-tray.service";
+    };
   };
 
   # GTK Sidebar Bookmarks

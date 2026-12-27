@@ -998,6 +998,8 @@ in
   };
   xdg.desktopEntries.dvi-view = {
     name = "DVI Viewer";
+    # Requires a file. Keep the MIME handler out of the app grid.
+    noDisplay = true;
     genericName = "DVI viewer (Sioyek)";
     comment = "Show a DVI file in Sioyek, via dvipdfmx";
     exec = "${config.home.homeDirectory}/.local/bin/dvi-view %f";

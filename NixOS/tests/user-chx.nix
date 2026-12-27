@@ -30,7 +30,7 @@ let
       username = h.home.username;
       services = lib.attrNames h.systemd.user.services;
       paths = lib.attrNames h.systemd.user.paths;
-      desktopEntries = lib.attrNames h.xdg.desktopEntries;
+      desktopEntries = lib.mapAttrs (_: e: lib.mapAttrs (_: a: a.exec) e.actions) h.xdg.desktopEntries;
       files = lib.attrNames h.home.file;
       configFiles = lib.attrNames h.xdg.configFile;
       gitUser = h.programs.git.settings.user or { };
