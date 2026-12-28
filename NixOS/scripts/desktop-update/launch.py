@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import subprocess as sp
 import sys
 import tempfile
@@ -175,6 +176,93 @@ def update(cfg, state, system):
         return package
 
 
+# Electron forwards a second launch to the process holding SingletonLock,
+# even if the original window was closed and its binary has been upgraded.
+TRAY_APPS = {
+    "claude-desktop": ("Claude", "claude-desktop"),
+    "chatgpt": ("Codex", "ChatGPT"),
+}
+
+
+def older_instance(app, target):
+    profile, binary = TRAY_APPS[app]
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        host, _, pid = os.readlink(config / profile / "SingletonLock").rpartition("-")
+        if host != os.uname().nodename or not pid.isdecimal():
+            return None
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        return None
+    match = re.fullmatch(rf"/nix/store/[a-z0-9]{{32}}-{app}-({VERSION})/lib/{app}/{binary}", exe)
+    if match and numeric(match[1]) < numeric(version_of(target)):
+        return int(pid), match[1]
+    return None
+
+
+def bus(*args):
+    result = sp.run(["busctl", "--user", "--json=short", "--timeout=2s", *args],
+                    stdout=sp.PIPE, stderr=sp.PIPE, check=True, timeout=3)
+    return json.loads(result.stdout) if result.stdout else None
+
+
+def quit_action(pid):
+    # Only address the old process's own unique bus name. Both the menu
+    # path and item IDs vary between apps and even between launches.
+    owners = {row["name"] for row in bus("--unique", "list") if row.get("pid") == pid}
+    watcher = "org.kde.StatusNotifierWatcher"
+    items = bus("get-property", watcher, "/StatusNotifierWatcher", watcher,
+                "RegisteredStatusNotifierItems")["data"]
+    for item in items:
+        name, _, path = item.partition("/")
+        if name not in owners:
+            continue
+        menu = bus("get-property", name, "/" + path, "org.kde.StatusNotifierItem", "Menu")["data"]
+        dest = ("call", name, menu, "com.canonical.dbusmenu")
+        layout = bus(*dest, "GetLayout", "iias", "0", "1", "3", "label", "enabled", "visible")
+        for child in layout["data"][1][2]:
+            ident, props, _ = child["data"]
+            if (props.get("label", {}).get("data", "").replace("_", "") == "Quit"
+                    and all(props.get(k, {}).get("data", True) for k in ("enabled", "visible"))):
+                return (*dest, "Event", "isvu", str(ident), "clicked", "i", "0", "0")
+    return None
+
+
+def offer_restart(app, package, args):
+    if app not in TRAY_APPS or any(a.split("=")[0] == "--user-data-dir" for a in args):
+        return
+    running = older_instance(app, package)
+    if not running:
+        return
+    pid, version = running
+    title = TITLES[app]
+    try:
+        fd = os.pidfd_open(pid)
+        try:
+            answer = sp.run(["zenity", "--question", "--default-cancel",
+                             "--title", f"Restart {title} to update?",
+                             "--text", f"{title} {version} is still running in the tray. "
+                             f"Restart to use {version_of(package)}? Save any work first.",
+                             "--ok-label", f"Restart {title}", "--cancel-label", "Keep running"])
+            if answer.returncode or older_instance(app, package) != running:
+                return
+            # Codex can rebuild its menu while the dialog is open. Resolve
+            # the action only after consent and check that the PID is still live.
+            action = quit_action(pid)
+            if action and not select.select([fd], [], [], 0)[0]:
+                # Ask the app to quit normally. Never force it past a save prompt.
+                bus(*action)
+                if select.select([fd], [], [], 15)[0]:
+                    return
+        finally:
+            os.close(fd)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, sp.SubprocessError) as exc:
+        print(f"{title} restart unavailable: {exc}", file=sys.stderr)
+    if older_instance(app, package):
+        sp.run(["notify-send", f"{title} {version_of(package)} is ready",
+                f"Quit {title} from the tray, then reopen it to finish updating."], timeout=3)
+
+
 def main(cfg, args):
     app, system = cfg["app"], Path(cfg["systemPackage"])
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "desktop-update" / app
@@ -186,9 +274,13 @@ def main(cfg, args):
             path = os.environ.get("PATH", "")
             try:
                 os.environ["PATH"] = cfg["tools"] + ":" + path
-                package = update(cfg, state, system)
-            except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError) as exc:
-                print(f"{app} update skipped: {exc}", file=sys.stderr)
+                try:
+                    package = update(cfg, state, system)
+                except (OSError, ValueError, KeyError, TypeError, sp.SubprocessError) as exc:
+                    print(f"{app} update skipped: {exc}", file=sys.stderr)
+                offer_restart(app, package, args)
+            except (OSError, sp.SubprocessError) as exc:
+                print(f"{app} restart skipped: {exc}", file=sys.stderr)
             finally:
                 os.environ["PATH"] = path
     os.execv(package / "bin" / app, [app, *args])

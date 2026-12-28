@@ -32,7 +32,7 @@ let
   config = pkgs.writeText "${app}-launcher.json" (builtins.toJSON {
     inherit app keys recipe;
     systemPackage = package;
-    tools = lib.makeBinPath [ pkgs.curl pkgs.gnupg pkgs.nix pkgs.zenity pkgs.libnotify ];
+    tools = lib.makeBinPath [ pkgs.curl pkgs.gnupg pkgs.nix pkgs.zenity pkgs.libnotify pkgs.systemd ];
   });
   launch = pkgs.writeShellScript "launch-${app}" ''
     exec ${pkgs.python3}/bin/python3 -I ${../scripts/desktop-update/launch.py} ${config} "$@"
