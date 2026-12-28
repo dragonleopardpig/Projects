@@ -76,7 +76,7 @@ class Launcher(unittest.TestCase):
         self.exec = self.enterContext(patch.object(os, "execv"))
         self.latest = self.enterContext(patch.object(launch, "latest", return_value=("20.0.0", "url", "hash")))
         self.build = self.enterContext(patch.object(launch, "build", return_value=self.new))
-        self.args = ["claude://code/new?source=menu&x=2", "a file"]
+        self.args = ["--new-window", "a file"]
 
     def check_launch(self, package):
         launch.main(self.cfg, self.args)
@@ -87,6 +87,23 @@ class Launcher(unittest.TestCase):
         self.build.assert_called_once()
         launch.main(self.cfg, [])
         self.latest.assert_called_once()
+
+    def test_browser_links_skip_checks_and_restarts(self):
+        with patch.object(launch, "offer_restart") as restart:
+            for app, scheme in (("claude-desktop", "claude"), ("chatgpt", "codex"),
+                                ("antigravity-ide", "antigravity-ide")):
+                args = ["--open-url", f"{scheme}://example/sign-in?test=a%20b&x=1"]
+                launch.main(dict(self.cfg, app=app), args)
+                self.exec.assert_called_with(self.old / "bin" / app, [app, *args])
+            self.latest.assert_not_called()
+            restart.assert_not_called()
+
+    def test_recheck_after_five_minutes_and_ignore_legacy_cache(self):
+        (self.state / "next-check").write_text(str(int(launch.time.time()) + 43200))
+        self.check_launch(self.new)
+        with patch.object(launch.time, "time", return_value=launch.time.time() + 301):
+            self.check_launch(self.new)
+        self.assertEqual(self.latest.call_count, 2)
 
     def test_cached_upgrade_and_newer_system(self):
         with patch.object(Path, "resolve", return_value=self.new), patch.object(os, "access", return_value=True):

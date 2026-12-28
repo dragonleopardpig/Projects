@@ -790,6 +790,7 @@
         claude = wrap pkgs.claude-desktop;
         codex = wrap pkgs.chatgpt;
         ide = wrap pkgs.antigravity-ide;
+        services = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.systemd.user.services;
       in pkgs.runCommand "desktop-update-checked" {
         nativeBuildInputs = [ pkgs.python3 pkgs.desktop-file-utils pkgs.jq ];
       } ''
@@ -801,6 +802,25 @@
         grep -Fx 'Exec=claude-desktop %U' ${claude}/share/applications/com.anthropic.Claude.desktop
         grep -Fx 'Exec=chatgpt %U' ${codex}/share/applications/chatgpt.desktop
         grep -Fx 'Exec=antigravity-ide %F' ${ide}/share/applications/antigravity-ide.desktop
+        # Recreate the system profile in the sandbox. The portal and the
+        # chooser must both resolve these handlers without the shell PATH.
+        mkdir -p sw/bin sw/share/applications
+        for dir in ${claude} ${codex} ${ide}; do
+          ln -s "$dir"/bin/* sw/bin/
+          cp "$dir"/share/applications/*.desktop sw/share/applications/
+        done
+        update-desktop-database sw/share/applications
+        checkHandler() {
+          LC_ALL=C XDG_DATA_DIRS="$PWD/sw/share" PATH="$portalPath" \
+            ${pkgs.glib.bin}/bin/gio mime "x-scheme-handler/$1" | grep -F "Default application" | grep -F "$2"
+        }
+        for servicePath in "${services.xdg-desktop-portal.environment.PATH}" \
+                           "${services.xdg-desktop-portal-gtk.environment.PATH}"; do
+          portalPath=$(echo "$servicePath" | sed "s|/run/current-system/sw|$PWD/sw|g")
+          checkHandler claude com.anthropic.Claude.desktop
+          checkHandler codex chatgpt.desktop
+          checkHandler antigravity-ide antigravity-ide-url-handler.desktop
+        done
         ${claude}/bin/claude-desktop --version | grep -Fx '${pkgs.claude-desktop.version}'
         ${codex}/bin/chatgpt --version | grep -Fx '${pkgs.chatgpt.version}'
         ${ide}/bin/antigravity-ide --version

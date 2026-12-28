@@ -21,6 +21,7 @@ IDE_FEED = ("https://antigravity-ide-auto-updater-974169037036.us-central1.run.a
             "/api/update/linux-x64/stable/latest")
 VERSION = r"[0-9]{1,10}(?:\.[0-9]{1,10}){2}"
 SHA256 = r"[0-9a-f]{64}"
+CHECK_INTERVAL = 5 * 60
 
 
 def numeric(version):
@@ -158,9 +159,10 @@ def update(cfg, state, system):
         now = int(time.time())
         if stamp.exists():
             when = stamp.read_text().strip()
-            if when.isdecimal() and now < int(when) <= now + 43200:
+            if when.isdecimal() and now < int(when) <= now + CHECK_INTERVAL:
                 return package
-        stamp.write_text(str(now + 1800))  # Retry failures or skips after 30 minutes.
+        # Coalesce repeated starts, including retries after a network failure.
+        stamp.write_text(str(now + CHECK_INTERVAL))
         release = latest(app, cfg["keys"])
         if numeric(release[0]) > numeric(version_of(package)):
             try:
@@ -172,7 +174,6 @@ def update(cfg, state, system):
             if not candidate:
                 return package
             package = candidate
-        stamp.write_text(str(now + 43200))
         return package
 
 
@@ -269,7 +270,11 @@ def main(cfg, args):
     package = system
     if os.environ.get("DESKTOP_SYSTEM_PACKAGE") != "1" and os.geteuid() != 0:
         package = installed(app, state, system)
-        if (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")) and not any(
+        # A browser callback belongs to the session that started sign-in.
+        # Forward links immediately, even if an update or restart is due.
+        graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+        link = any(re.match(r"(?i)^(?:claude|codex|antigravity-ide):", arg) for arg in args)
+        if graphical and not link and not any(
                 flag in args for flag in ("--version", "-v", "--help", "-h")):
             path = os.environ.get("PATH", "")
             try:

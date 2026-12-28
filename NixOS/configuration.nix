@@ -653,7 +653,11 @@ in
     };
   };
 
+  # GIO checks desktop Exec commands against the portal's PATH. Without
+  # the system profile, browser sign-in links such as claude:// have no
+  # handler in either the OpenURI service or the GTK app chooser.
   systemd.user.services.xdg-desktop-portal-gtk = {
+    path = [ "/run/current-system/sw" ];
     partOf = [ "graphical-session.target" ];
     after = [ "graphical-session.target" ];
     wantedBy = [ "graphical-session.target" ];
@@ -670,6 +674,7 @@ in
   };
 
   systemd.user.services.xdg-desktop-portal = {
+    path = [ "/run/current-system/sw" ];
     after = [ "xdg-desktop-portal-gtk.service" ];
     wants = [ "xdg-desktop-portal-gtk.service" ];
     serviceConfig = {
