@@ -146,6 +146,14 @@ Press **Super+Space** to open Noctalia's launcher. In thinky's profile, right-cl
 
 **Webcam** opens guvcview. Right-click it for the Qt V4L2 capture and test utilities. Capture uses the on-demand X server because qvidcap fails to initialize OpenGL on native Wayland. The test utility runs on Wayland. The launcher overrides live in `modules/launcher-home.nix`.
 
+#### Desktop app updates
+
+**Claude**, **Codex** (ChatGPT) and **Antigravity IDE** check their stable Linux releases on graphical launch, once per app every 12 hours. An available update builds as your user with the system’s locked Nixpkgs and opens immediately. Choose **Open installed version** to skip the wait. Failed or skipped checks retry after 30 minutes on a later launch. Fully quit an already running app before reopening it to use a new version. The terminal tools `claude`, `codex` and `agy` have separate installations.
+
+Claude and Codex use the vendors’ signed Debian repository metadata and pinned public keys in `scripts/desktop-update/`. Antigravity IDE uses Google's HTTPS manifest and SHA-256, following the nixpkgs updater. Nix verifies downloads and retains the last two build slots under `~/.local/state/desktop-update/<command>/` as garbage collection roots. The system package wins when it is as new or newer. Updates leave the flake and running system generation alone.
+
+Check versions with `claude-desktop --version` and `chatgpt --version`. For Antigravity IDE use **Help → About** because the terminal reports the underlying VS Code version. To bypass per-user updates for one launch use `DESKTOP_SYSTEM_PACKAGE=1 claude-desktop` (or substitute `chatgpt` or `antigravity-ide`). See `build.log` in the app's state directory for Nix errors. Run `nix build --no-link -L .#checks.x86_64-linux.desktop-update` to check the launchers.
+
 ### Cloud Sync
 
 Click **Google Drive** or **Proton Drive** to configure folders and mounts. Right-click the same icon and choose **Start sync in tray** to start its background service. The commands `gdrive-control` and `protondrive-control` also support `add`, `remove`, `status`, `sync-all`, `mount`, `unmount` and `settings`. Drive mounts appear at `~/Google Drive`, `~/Proton Drive` and `~/MEGA`. These tools are part of thinky's own profile (`home-personal.nix`).

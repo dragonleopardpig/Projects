@@ -12,6 +12,11 @@ let
   };
   sioyekKeyboardApply = pkgs.callPackage ./packages/sioyek-keyboard-lights.nix {};
 
+  updatingDesktop = import ./packages/updating-desktop.nix {
+    inherit pkgs;
+    inherit (inputs) nixpkgs;
+  };
+
   # The desktop files launch these commands by name. Pin the backend for
   # both launchers and terminal use without changing other Electron apps.
   waylandEditor = package: pkgs.symlinkJoin {
@@ -1202,10 +1207,10 @@ in
                                # -m KrakenOS.UI.validate_open3d_...`.
 
     # ── AI Assistants ──
-    antigravity-ide            # Google Antigravity IDE (official agentic desktop IDE)
-    chatgpt                    # OpenAI Codex / ChatGPT desktop application
+    (updatingDesktop antigravity-ide)
+    (updatingDesktop chatgpt)
     claude-code                # Anthropic Claude CLI coding assistant
-    claude-desktop             # Anthropic Claude desktop application
+    (updatingDesktop claude-desktop)
     claude-monitor             # Claude usage monitoring tool
     codex                      # OpenAI Codex CLI
     ast-grep                   # Search code by its structure (an agent reads fewer whole files)

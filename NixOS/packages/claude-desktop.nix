@@ -6,6 +6,8 @@
   desktop-file-utils,
   dpkg,
   makeWrapper,
+  versionCheckHook,
+  writableTmpDirAsHomeHook,
   wrapGAppsHook3,
   alsa-lib,
   at-spi2-atk,
@@ -66,11 +68,11 @@ let
 in
 stdenv.mkDerivation rec {
   pname = "claude-desktop";
-  version = "6.28899.6";
+  version = "20.3155.1";
 
   src = fetchurl {
     url = "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_${version}_amd64.deb";
-    hash = "sha256-fjgWAdhlcBSWQ9Uum4nCZXWrEvp4iqQf/dTMpbBjjPg=";
+    hash = "sha256-tBgsN6OKmKSLSODVePSlr5fsaZT53FkKNIfuDsQnaoI=";
   };
 
   strictDeps = true;
@@ -198,6 +200,10 @@ stdenv.mkDerivation rec {
       } \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeDeps}
   '';
+
+  doInstallCheck = true;
+  nativeInstallCheckInputs = [ versionCheckHook writableTmpDirAsHomeHook ];
+  versionCheckKeepEnvironment = [ "HOME" ];
 
   meta = {
     description = "Official desktop application for Claude";

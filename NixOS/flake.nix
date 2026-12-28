@@ -542,43 +542,7 @@
               (prev.lib.cmakeBool "ENABLE_ISOLATED_GFX" false)
             ];
           });
-
-        claude-desktop = final.callPackage ./packages/claude-desktop.nix { };
-
-        # Update nixpkgs's chatgpt (OpenAI Codex desktop app) to the newer
-        # 26.1120.50957 release and use its bundled version-matched codex binary.
-        chatgpt = (prev.chatgpt.override { codex = null; }).overrideAttrs (old: {
-          version = "26.1120.50957";
-          src = prev.fetchurl {
-            url = "https://persistent.oaistatic.com/codex-app-prod/linux/deb/pool/main/c/chatgpt/chatgpt_26.1120.50957_amd64.deb";
-            hash = "sha256-6Ks435bWBw/V1FgqYGSQY3coJDu1Kentrhmz8KbmZNI=";
-          };
-          buildInputs = (old.buildInputs or [ ]) ++ [ prev.openssl ];
-          postInstall = (old.postInstall or "") + ''
-            # Present the OpenAI Codex / ChatGPT desktop app clearly as Codex in
-            # app launchers while matching both "Codex" and "ChatGPT" searches,
-            # and avoid claiming browser HTTP(S) or Office document MIME types.
-            cat > "$out/share/applications/chatgpt.desktop" <<'EOF'
-            [Desktop Entry]
-            Name=Codex
-            GenericName=ChatGPT Desktop
-            Comment=OpenAI Codex & ChatGPT desktop application
-            Keywords=ai;codex;openai;chatgpt;agent;coding;
-            Exec=chatgpt %U
-            Icon=chatgpt
-            Type=Application
-            StartupNotify=true
-            Categories=Utility;Development;
-            MimeType=x-scheme-handler/codex;
-            EOF
-          '';
-          postFixup = (old.postFixup or "") + ''
-            mv "$out/bin/chatgpt" "$out/bin/.chatgpt-ozone-wrapped"
-            makeWrapper "$out/bin/.chatgpt-ozone-wrapped" "$out/bin/chatgpt" \
-              --set-default NIXOS_OZONE_WL 1
-          '';
-        });
-      };
+      } // import ./packages/desktop-apps.nix prev;
 
       # The previous nixpkgs (2026-04-27) with the same patches: exactly the builds the
       # system ran before the 2026-11 update, for what that update broke.
@@ -820,6 +784,31 @@
         python3 ${./tests/test-mpv-subtitles.py} ${config}
         touch $out
       '';
+      checks.x86_64-linux.desktop-update = let
+        pkgs = pkgsWithOverlays;
+        wrap = import ./packages/updating-desktop.nix { inherit pkgs nixpkgs; };
+        claude = wrap pkgs.claude-desktop;
+        codex = wrap pkgs.chatgpt;
+        ide = wrap pkgs.antigravity-ide;
+      in pkgs.runCommand "desktop-update-checked" {
+        nativeBuildInputs = [ pkgs.python3 pkgs.desktop-file-utils pkgs.jq ];
+      } ''
+        export HOME=$TMPDIR
+        python3 -I ${./tests/test-desktop-update.py} ${./scripts/desktop-update}
+        for dir in ${claude} ${codex} ${ide}; do
+          desktop-file-validate "$dir"/share/applications/*.desktop
+        done
+        grep -Fx 'Exec=claude-desktop %U' ${claude}/share/applications/com.anthropic.Claude.desktop
+        grep -Fx 'Exec=chatgpt %U' ${codex}/share/applications/chatgpt.desktop
+        grep -Fx 'Exec=antigravity-ide %F' ${ide}/share/applications/antigravity-ide.desktop
+        ${claude}/bin/claude-desktop --version | grep -Fx '${pkgs.claude-desktop.version}'
+        ${codex}/bin/chatgpt --version | grep -Fx '${pkgs.chatgpt.version}'
+        ${ide}/bin/antigravity-ide --version
+        jq -e '.ideVersion == "${pkgs.antigravity-ide.version}"' \
+          ${ide}/lib/antigravity-ide/resources/app/product.json
+        touch $out
+      '';
+
       # Claude Code hook that keeps long pytest output out of the conversation.
       checks.x86_64-linux.claude-test-output-hook = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in
         pkgs.runCommand "claude-test-output-hook-checked" { nativeBuildInputs = [ pkgs.python3 ]; } ''
