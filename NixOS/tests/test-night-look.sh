@@ -52,6 +52,7 @@ set_power() {
   local dpms_gen
   dpms_gen=$(($(cat "$MOCK_STATE/dpms_gen" 2>/dev/null || echo 0) + 1))
   printf '%s\n' "$dpms_gen" > "$MOCK_STATE/dpms_gen"
+  rm -f "$MOCK_STATE/saw_power_off"
   printf '%s\n' "$1" > "$MOCK_STATE/power"
 }
 
@@ -84,9 +85,10 @@ wait_pid_gone() {
 
 # --- Mock binaries ---
 cat > "$MOCK_BIN/noctalia" <<EOF
-#!/usr/bin/env bash
+#!${BASH}
 set -euo pipefail
 MOCK_STATE="$MOCK_STATE"
+LOG="$LOG"
 case "\${1:-} \${2:-} \${3:-}" in
   "msg status ")
     locked=\$(cat "\$MOCK_STATE/locked" 2>/dev/null || echo false)
@@ -97,12 +99,19 @@ case "\${1:-} \${2:-} \${3:-}" in
     printf 'ok\n'
     ;;
   "msg dpms-off ")
+    echo "dpms-off" >> "\$LOG"
+    if [ -e "\$MOCK_STATE/dpms_skip_once" ]; then
+      rm -f "\$MOCK_STATE/dpms_skip_once"
+      printf 'ok\n'
+      exit 0
+    fi
     delay=\$(cat "\$MOCK_STATE/dpms_delay" 2>/dev/null || echo 0)
     dpms_gen=\$((\$(cat "\$MOCK_STATE/dpms_gen" 2>/dev/null || echo 0) + 1))
     printf '%s\n' "\$dpms_gen" > "\$MOCK_STATE/dpms_gen"
     (
       sleep "\$delay"
       if [ "\$(cat "\$MOCK_STATE/dpms_gen" 2>/dev/null || true)" = "\$dpms_gen" ]; then
+        rm -f "\$MOCK_STATE/outputs_override"
         printf 'off\n' > "\$MOCK_STATE/power"
       fi
     ) </dev/null >/dev/null 2>&1 &
@@ -115,13 +124,18 @@ esac
 EOF
 
 cat > "$MOCK_BIN/umbriel" <<EOF
-#!/usr/bin/env bash
+#!${BASH}
 set -euo pipefail
 MOCK_STATE="$MOCK_STATE"
 case "\${1:-}" in
   outputs)
-    power=\$(cat "\$MOCK_STATE/power" 2>/dev/null || echo on)
-    printf 'Output DP-1\n  Enabled: yes\n  Power: %s\n' "\$power"
+    if [ -f "\$MOCK_STATE/outputs_override" ]; then
+      cat "\$MOCK_STATE/outputs_override"
+    else
+      power=\$(cat "\$MOCK_STATE/power" 2>/dev/null || echo on)
+      [ "\$power" = "off" ] && : > "\$MOCK_STATE/saw_power_off"
+      printf 'Output DP-1\n  Enabled: yes\n  Power: %s\n' "\$power"
+    fi
     ;;
   settle)
     exit 0
@@ -133,7 +147,7 @@ esac
 EOF
 
 cat > "$MOCK_BIN/gpro-led" <<EOF
-#!/usr/bin/env bash
+#!${BASH}
 set -euo pipefail
 echo "keys-dark" >> "$LOG"
 if [ -e "$MOCK_STATE/gpro_fail" ]; then
@@ -144,34 +158,34 @@ EOF
 
 for restore_cmd in gpro-sioyek sioyek-keyboard-lights; do
   cat > "$MOCK_BIN/$restore_cmd" <<EOF
-#!/usr/bin/env bash
+#!${BASH}
 echo "keys-back" >> "$LOG"
 exit 0
 EOF
 done
 
-cat > "$MOCK_BIN/systemctl" <<'EOF'
-#!/usr/bin/env bash
+cat > "$MOCK_BIN/systemctl" <<EOF
+#!${BASH}
 exit 1
 EOF
 
-cat > "$MOCK_BIN/journalctl" <<'EOF'
-#!/usr/bin/env bash
+cat > "$MOCK_BIN/journalctl" <<EOF
+#!${BASH}
 exit 1
 EOF
 
-cat > "$MOCK_BIN/ddcutil" <<'EOF'
-#!/usr/bin/env bash
+cat > "$MOCK_BIN/ddcutil" <<EOF
+#!${BASH}
 exit 1
 EOF
 
-cat > "$MOCK_BIN/logger" <<'EOF'
-#!/usr/bin/env bash
+cat > "$MOCK_BIN/logger" <<EOF
+#!${BASH}
 exit 0
 EOF
 
-cat > "$MOCK_BIN/notify-send" <<'EOF'
-#!/usr/bin/env bash
+cat > "$MOCK_BIN/notify-send" <<EOF
+#!${BASH}
 exit 0
 EOF
 
@@ -184,6 +198,8 @@ reset_case() {
   kill_waiter
   rm -rf "$NL_STATE"
   mkdir -p "$NL_STATE"
+  rm -f "$MOCK_STATE/outputs_override" "$MOCK_STATE/dpms_skip_once" "$MOCK_STATE/always-on.conf"
+  unset NIGHT_LOOK_REBLANK_SECONDS NIGHT_LOOK_DROPIN || true
   set_power on
   set_locked false
   printf '0.1\n' > "$MOCK_STATE/dpms_delay"
@@ -199,6 +215,14 @@ count_event() {
 
 power_is_off() {
   [ "$(cat "$MOCK_STATE/power" 2>/dev/null || true)" = "off" ]
+}
+
+waiter_saw_off() {
+  [ -e "$MOCK_STATE/saw_power_off" ]
+}
+
+dpms_off_at_least() {
+  [ "$(count_event dpms-off)" -ge "$1" ]
 }
 
 has_waiter_pid() {
@@ -318,4 +342,160 @@ set_locked false
 wait_pid_gone "$pid6" || fail "Case 6: waiter did not exit on unlock"
 echo "PASS: Case 6 (delayed off superseded by night-look on)"
 
-echo "night-look: all 6 checks passed"
+# 7. Transient 0-enabled-output disconnect while locked & dark never lights keyboard
+reset_case
+printf '0.1\n' > "$MOCK_STATE/dpms_delay"
+"$NIGHT_LOOK" on
+wait_for 30 waiter_saw_off || fail "Case 7: blank failed"
+wait_for 20 has_waiter_pid || fail "Case 7: waiter.pid missing"
+pid7=$(cat "$NL_STATE/waiter.pid")
+
+cat > "$MOCK_STATE/outputs_override" <<'EOF'
+eDP-1 "Tianma"
+  Enabled: no
+  Power: off
+EOF
+sleep 1.4
+[ -e "$NL_STATE/keys-dark" ] || fail "Case 7: keys-dark removed during 0-enabled-output disconnect"
+[ "$(count_event keys-back)" -eq 0 ] || fail "Case 7: keys-back ran during 0-enabled-output disconnect"
+
+: > "$MOCK_STATE/outputs_override"
+sleep 1.4
+[ -e "$NL_STATE/keys-dark" ] || fail "Case 7: keys-dark removed when umbriel outputs returned empty"
+[ "$(count_event keys-back)" -eq 0 ] || fail "Case 7: keys-back ran on empty umbriel outputs"
+
+set_locked false
+wait_pid_gone "$pid7" || fail "Case 7: waiter did not exit on unlock"
+echo "PASS: Case 7 (0-enabled-output disconnect keeps keyboard dark)"
+
+# 8. Hotplug/reconnect wake while locked & idle restores lights while lit, then re-blanks
+reset_case
+export NIGHT_LOOK_REBLANK_SECONDS=2
+printf '0.1\n' > "$MOCK_STATE/dpms_delay"
+"$NIGHT_LOOK" on
+wait_for 30 waiter_saw_off || fail "Case 8: initial blank failed"
+wait_for 20 has_waiter_pid || fail "Case 8: waiter.pid missing"
+pid8=$(cat "$NL_STATE/waiter.pid")
+
+# Simulate transient USB-C DP disconnect (0 enabled outputs)
+cat > "$MOCK_STATE/outputs_override" <<'EOF'
+eDP-1 "Tianma"
+  Enabled: no
+  Power: off
+EOF
+sleep 1.2
+[ -e "$NL_STATE/keys-dark" ] || fail "Case 8: keys-dark cleared during disconnect"
+[ "$(count_event keys-back)" -eq 0 ] || fail "Case 8: unexpected keys-back during disconnect"
+
+# Outputs reconnect lit without keyboard input
+set_power on
+cat > "$MOCK_STATE/outputs_override" <<'EOF'
+eDP-1 "Tianma"
+  Enabled: yes
+  Power: on
+DP-1 "ASUS"
+  Enabled: yes
+  Power: on
+EOF
+wait_for 40 test ! -e "$NL_STATE/keys-dark" || fail "Case 8: keys not restored when reconnected screens stayed lit"
+[ "$(count_event keys-back)" -eq 1 ] || fail "Case 8: expected 1 keys-back on lit reconnect, got $(count_event keys-back)"
+
+wait_for 60 power_is_off || fail "Case 8: waiter did not re-blank lit outputs"
+wait_for 40 test -e "$NL_STATE/keys-dark" || fail "Case 8: keys not re-darkened after re-blank"
+[ "$(count_event dpms-off)" -eq 2 ] || fail "Case 8: expected 2 dpms-off calls, got $(count_event dpms-off)"
+last_ev=$(tail -n 1 "$LOG")
+[ "$last_ev" = "keys-dark" ] || fail "Case 8: expected final event keys-dark, got '$last_ev'"
+
+set_locked false
+wait_pid_gone "$pid8" || fail "Case 8: waiter did not exit on unlock"
+echo "PASS: Case 8 (hotplug wake while locked re-blanks and re-darkens keys)"
+
+# 9. Mixed outputs (one enabled output on, one enabled output off) treated as lit and re-blanked
+reset_case
+export NIGHT_LOOK_REBLANK_SECONDS=2
+printf '0.1\n' > "$MOCK_STATE/dpms_delay"
+"$NIGHT_LOOK" on
+wait_for 30 waiter_saw_off || fail "Case 9: initial blank failed"
+wait_for 20 has_waiter_pid || fail "Case 9: waiter.pid missing"
+pid9=$(cat "$NL_STATE/waiter.pid")
+
+set_power on
+cat > "$MOCK_STATE/outputs_override" <<'EOF'
+eDP-1 "Tianma"
+  Enabled: yes
+  Power: on
+DP-1 "ASUS"
+  Enabled: yes
+  Power: off
+EOF
+wait_for 40 test ! -e "$NL_STATE/keys-dark" || fail "Case 9: mixed lit outputs did not restore keys"
+wait_for 60 power_is_off || fail "Case 9: mixed lit outputs were not re-blanked"
+wait_for 40 test -e "$NL_STATE/keys-dark" || fail "Case 9: keys not re-darkened after mixed-output re-blank"
+
+set_locked false
+wait_pid_gone "$pid9" || fail "Case 9: waiter did not exit on unlock"
+echo "PASS: Case 9 (mixed enabled outputs treated as lit)"
+
+# 10. Missed/stalled first re-blank retries cleanly without falsely darkening keys
+reset_case
+export NIGHT_LOOK_REBLANK_SECONDS=2
+printf '0.1\n' > "$MOCK_STATE/dpms_delay"
+"$NIGHT_LOOK" on
+wait_for 30 waiter_saw_off || fail "Case 10: initial blank failed"
+wait_for 20 has_waiter_pid || fail "Case 10: waiter.pid missing"
+pid10=$(cat "$NL_STATE/waiter.pid")
+
+touch "$MOCK_STATE/dpms_skip_once"
+set_power on
+wait_for 40 test ! -e "$NL_STATE/keys-dark" || fail "Case 10: keys not restored on wake"
+
+# Wait for first (skipped) reblank attempt, verify screens remain lit and keys stay lit
+wait_for 50 dpms_off_at_least 2 || fail "Case 10: first reblank attempt never fired"
+[ ! -e "$MOCK_STATE/dpms_skip_once" ] || fail "Case 10: dpms_skip_once was not consumed"
+[ ! -e "$NL_STATE/keys-dark" ] || fail "Case 10: keys falsely darkened even though screens stayed on"
+
+# Second reblank attempt should succeed and turn screens & keys dark
+wait_for 140 power_is_off || fail "Case 10: retry re-blank did not turn screens off"
+wait_for 40 test -e "$NL_STATE/keys-dark" || fail "Case 10: keys not darkened after retry re-blank"
+[ "$(count_event dpms-off)" -eq 3 ] || fail "Case 10: expected 3 dpms-off calls, got $(count_event dpms-off)"
+
+set_locked false
+wait_pid_gone "$pid10" || fail "Case 10: waiter did not exit on unlock"
+echo "PASS: Case 10 (stalled re-blank retries cleanly)"
+
+# 11. night-look idle: no-op when unlocked or locked+dark; re-blanks when locked+lit
+reset_case
+touch "$MOCK_STATE/always-on.conf"
+export NIGHT_LOOK_DROPIN="$MOCK_STATE/always-on.conf"
+export NIGHT_LOOK_REBLANK_SECONDS=120
+
+# Unlocked + lit -> no-op
+"$NIGHT_LOOK" idle
+[ "$(count_event dpms-off)" -eq 0 ] || fail "Case 11: idle blanked an unlocked session"
+[ "$(cat "$MOCK_STATE/locked")" = "false" ] || fail "Case 11: idle locked an unlocked session"
+
+# Locked + already dark -> no-op (waiter.gen unchanged, no extra dpms-off)
+"$NIGHT_LOOK" on
+wait_for 30 waiter_saw_off || fail "Case 11: initial night-look on failed"
+wait_for 20 has_waiter_pid || fail "Case 11: waiter.pid missing"
+gen11=$(cat "$NL_STATE/waiter.gen")
+dpms_before=$(count_event dpms-off)
+
+"$NIGHT_LOOK" idle
+[ "$(cat "$NL_STATE/waiter.gen")" = "$gen11" ] || fail "Case 11: idle restarted waiter while already dark"
+[ "$(count_event dpms-off)" -eq "$dpms_before" ] || fail "Case 11: idle sent dpms-off while already dark"
+
+# Locked + lit -> re-blanks via night-look on and darkens keys
+set_power on
+"$NIGHT_LOOK" idle
+wait_for 30 power_is_off || fail "Case 11: idle failed to re-blank lit locked session"
+wait_for 20 has_waiter_pid || fail "Case 11: new waiter.pid missing after idle"
+[ -e "$NL_STATE/keys-dark" ] || fail "Case 11: keys-dark missing after idle re-blank"
+[ "$(count_event dpms-off)" -eq $((dpms_before + 1)) ] || fail "Case 11: expected dpms-off on locked+lit idle"
+
+pid11=$(cat "$NL_STATE/waiter.pid")
+set_locked false
+wait_pid_gone "$pid11" || fail "Case 11: waiter did not exit on unlock"
+echo "PASS: Case 11 (night-look idle)"
+
+echo "night-look: all 11 checks passed"

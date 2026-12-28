@@ -62,15 +62,19 @@ let
       # (~/.local/bin/night-look keys-dark / keys-back; asked 2026-11-23).
       "$HOME/.local/bin/night-look" keys-dark || true
       screens_off() {
-        umbriel outputs --json | jq -e 'any(.[]; .enabled and (.powered | not))' >/dev/null
+        umbriel outputs --json | jq -e 'any(.[]; .enabled and (.powered | not)) and all(.[]; (.enabled | not) or (.powered | not))' >/dev/null
+      }
+      no_screen_lit() {
+        umbriel outputs --json | jq -e 'all(.[]; (.enabled | not) or (.powered | not))' >/dev/null
       }
       for _ in {1..50}; do
         screens_off && break
         sleep 0.1
       done
       # Release the lid inhibitor when a keyboard wakes the displays, or when
-      # the compositor exits. Pointer activity does not power them back on.
-      while screens_off; do sleep 0.5; done
+      # the compositor exits. Pointer activity and transient output disconnects
+      # do not power them back on.
+      while no_screen_lit; do sleep 0.5; done
       if [ "$(cat "$gen_file" 2>/dev/null || true)" = "$gen" ]; then
         "$HOME/.local/bin/night-look" keys-back || true
       fi

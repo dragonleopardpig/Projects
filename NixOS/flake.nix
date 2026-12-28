@@ -699,6 +699,22 @@
           python3 ${./tests/test-backup-pool.py} ${./scripts/backup-pool.py}
           touch $out
         '';
+      # night-look (~/.local/bin/night-look): stays dark on transient output disconnects,
+      # restores keyboard lights only when an enabled screen is actually lit, and re-blanks.
+      checks.x86_64-linux.night-look = let
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        nightLookSrc = inputs.self.nixosConfigurations.CRUCIAL-SSD.config.home-manager.users.thinky.home.file.".local/bin/night-look".source;
+      in pkgs.runCommand "night-look-checked" {
+        nativeBuildInputs = [ pkgs.bash pkgs.coreutils pkgs.util-linux pkgs.gawk pkgs.gnugrep ];
+      } ''
+        {
+          printf '#!%s\n' "$(command -v bash)"
+          tail -n +2 ${nightLookSrc}
+        } > "$TMPDIR/night-look"
+        chmod +x "$TMPDIR/night-look"
+        bash ${./tests/test-night-look.sh} "$TMPDIR/night-look"
+        touch $out
+      '';
       # Kvantum light and dark themes: text on every highlight fill (selected rows,
       # hovered menu items, pressed buttons) reaches WCAG AA against that fill.
       checks.x86_64-linux.kvantum-contrast = let pkgs = nixpkgs.legacyPackages.x86_64-linux; in

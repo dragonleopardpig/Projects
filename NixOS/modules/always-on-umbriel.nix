@@ -7,7 +7,8 @@
 #
 #   * IDLE: swayidle (umbriel speaks ext-idle-notify) brings on the night look after 15 minutes
 #     -- Noctalia's own lock screen (`noctalia msg session lock`), then the compositor's
-#     screen-off (`noctalia msg dpms-off`; a key wakes it, the pointer does not); Noctalia's own
+#     screen-off (`noctalia msg dpms-off`; a key wakes it, the pointer does not) -- and
+#     re-blanks every 60 s of idle while still locked; Noctalia's own
 #     idle lock is switched off for as long as the mode is on, so the two never race for the
 #     lock. Out of always-on mode Noctalia's idle is as configured. (Until 2026-11-23 the night
 #     look locked with a black swaylock and dimmed the monitor over DDC/CI, keeping its signal:
@@ -108,6 +109,7 @@ in
     path = userPath;
     serviceConfig = {
       ExecStart = "${pkgs.swayidle}/bin/swayidle -w "
+        + "timeout 60 '%h/.local/bin/night-look idle' "
         + "timeout 900 '%h/.local/bin/night-look leave' "
         + "resume '%h/.local/bin/night-look off'";
       Restart = "on-failure";
